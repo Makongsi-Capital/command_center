@@ -55,9 +55,10 @@ Command Center adalah aplikasi tata kelola grup untuk Direksi dan administrator 
 | Frontend | **SvelteKit** + Tailwind CSS + daisyUI + Iconify |
 | API | **ElysiaJS** + TypeScript |
 | ORM | **Prisma 7** dengan `prisma-client` generator dan `@prisma/adapter-pg` |
+| Tipe bersama | **Prisma generated types** di `packages/db`; `@cc/types` re-export type-only; `@cc/contracts` untuk DTO; frontend tidak mengimpor `@cc/db` |
 | Runtime | **Bun** untuk web, API, dan worker |
-| Auth user | Sesi HttpOnly + Argon2id; OIDC disiapkan untuk SSO BU |
-| Auth service | OAuth2 client credentials untuk integrasi BU |
+| Auth user | **Better Auth** di Elysia; sesi HttpOnly; plugin admin/2FA opsional |
+| Auth service | OAuth2 client credentials untuk integrasi BU; OIDC provider Better Auth untuk SSO bila diperlukan |
 | Queue | **pg-boss** di PostgreSQL; Redis/BullMQ bila throughput naik |
 | Standar API | Dimiliki Command Center; BU wajib lulus conformance |
 | Data operasional | Milik BU; Command Center hanya membaca dan menyimpan cache |
@@ -90,7 +91,8 @@ Command Center adalah aplikasi tata kelola grup untuk Direksi dan administrator 
 | **Stale** | Data cache yang melewati batas kesegaran |
 | **Eliminasi** | Penghapusan transaksi antar unit dari konsolidasi grup |
 | **RTO/RPO** | Target waktu pemulihan / toleransi kehilangan data |
-| **Eden Treaty** | Klien TypeScript dari Elysia agar frontend type-safe |
+| **Prisma generated types** | Types yang dihasilkan Prisma di `packages/db/generated/prisma`, dipakai backend dan frontend (type-only) |
+| **`@cc/contracts`** | Schema TypeBox Elysia dan tipe DTO request/response bersama |
 
 ---
 

@@ -68,9 +68,11 @@ Aturan utama:
 | Ikon | **Iconify** + `@iconify/svelte` |
 | API | **ElysiaJS** 1.4+ |
 | ORM | **Prisma 7** (`prisma-client` generator + `@prisma/adapter-pg`) |
+| Tipe bersama | **Prisma generated types** + `@cc/types` + `@cc/contracts` (frontend hanya `import type`) |
 | Database | **PostgreSQL 18** (`postgres:18-alpine`) |
 | Queue | **pg-boss** (PostgreSQL-based) |
-| Auth | Sesi HttpOnly + `jose` (JWT/JWKS) + `Bun.password` (Argon2id) |
+| Auth user | **Better Auth** + `@better-auth/prisma-adapter` (Elysia) |
+| Auth service | `jose` (JWT/JWKS) untuk OAuth2 client credentials BU |
 | Observability | Pino + Prometheus (`prom-client`) + OpenTelemetry |
 | Testing | `bun test`, Vitest, Playwright, k6 |
 | Container | Docker + Docker Compose |
@@ -155,16 +157,19 @@ cp .env.example .env
 # 3. Jalankan PostgreSQL 18 (dan pgAdmin opsional)
 docker compose -f infra/compose.dev.yml up -d
 
-# 4. Generate Prisma Client
+# 4. Generate schema Better Auth
+bun run --filter @cc/api auth:generate
+
+# 5. Generate Prisma Client
 bun run --filter @cc/db db:generate
 
-# 5. Jalankan migrasi
+# 6. Jalankan migrasi
 bun run --filter @cc/db db:migrate
 
-# 6. Seed data awal
+# 7. Seed data awal
 bun run --filter @cc/db db:seed
 
-# 7. Jalankan web + api + worker dengan runtime Bun
+# 8. Jalankan web + api + worker dengan runtime Bun
 bun --bun run dev
 ```
 
@@ -180,6 +185,7 @@ Buka `http://localhost:5173`.
 | `bun run typecheck` | TypeScript check |
 | `bun test` | Unit + integration test |
 | `bun run test:e2e` | Playwright E2E |
+| `bun run --filter @cc/api auth:generate` | Generate schema Better Auth |
 | `bun run --filter @cc/db db:generate` | Generate Prisma Client |
 | `bun run --filter @cc/db db:migrate` | Migrasi development |
 | `bun run --filter @cc/db db:deploy` | Migrasi produksi |
@@ -200,8 +206,8 @@ PORT=3000
 DATABASE_URL=postgresql://cc:secret@localhost:5432/cc
 SHADOW_DATABASE_URL=postgresql://cc:secret@localhost:5432/cc_shadow
 
-AUTH_SECRET=change-me
-SESSION_TTL_HOURS=8
+BETTER_AUTH_SECRET=change-me-min-32-characters
+BETTER_AUTH_URL=http://localhost:5173
 JWT_ISSUER=http://localhost:3000
 JWT_AUDIENCE=cc-api
 
@@ -295,8 +301,9 @@ Detail ada di [docs/planning/README.md](docs/planning/README.md).
 
 ## 13. Keamanan
 
-- Password: Argon2id (`Bun.password`).
-- Sesi: token opaque 256-bit, hash di database, cookie `HttpOnly; Secure; SameSite=Lax`.
+- Password dan sesi: dikelola **Better Auth** (cookie HttpOnly, Secure, SameSite; `expiresIn`/`updateAge`).
+- 2FA: plugin Better Auth; diaktifkan untuk administrator.
+- Verifikasi email: Better Auth; dapat diwajibkan sebelum akses.
 - Otorisasi: permission per aksi + scope unit; default deny.
 - Service-to-service: OAuth2 client credentials, JWT 15 menit.
 - Rate limit: 120 request/menit per client; burst 240.

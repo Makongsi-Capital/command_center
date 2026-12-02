@@ -8,14 +8,16 @@
 
 | Area | Kontrol |
 |---|---|
-| Password | Argon2id via `Bun.password`; minimum 12 karakter |
-| Sesi | Token opaque 256-bit, hash di DB, HttpOnly, Secure, SameSite=Lax, TTL 8 jam |
-| CSRF | Origin check + SameSite + form token untuk aksi sensitif |
+| Password | Dikelola **Better Auth** (algoritma default dapat dikonfigurasi); minimum panjang diatur di config |
+| Sesi | Dikelola **Better Auth**: cookie HttpOnly, Secure, SameSite, `expiresIn`/`updateAge` |
+| 2FA | Plugin Better Auth; wajib untuk `system_admin` bila diaktifkan |
+| CSRF | Better Auth `trustedOrigins` + SameSite + origin check di SvelteKit |
+| Verifikasi email | Better Auth; dapat diwajibkan sebelum akses |
 | Otorisasi | Permission per aksi + scope unit; default deny |
 | Service auth | OAuth2 client credentials; JWT 15 menit; scope minimum |
 | Secret | Docker secret/secret manager; rotasi 90 hari |
-| Rate limit | Per IP dan per client; 120 req/menit, burst 240 |
-| Audit | Append-only; login, akses, perubahan data, integrasi |
+| Rate limit | Better Auth rate limit untuk auth + rate limit aplikasi 120 req/menit per client |
+| Audit | Hook Better Auth + audit log Command Center; login, akses, perubahan data, integrasi |
 | PII | Minimalkan; redaksi log; akses berbasis role |
 | Transport | TLS di reverse proxy; HTTP hanya di `maw-internal` |
 | Container | Non-root, read-only root filesystem bila memungkinkan, image scan |
@@ -23,7 +25,7 @@
 
 **Threat model ringkas:**
 
-- Pencurian sesi → cookie HttpOnly, rotasi sesi, deteksi user-agent/IP anomali.
+- Pencurian sesi → cookie HttpOnly, Better Auth session revocation, deteksi user-agent/IP anomali.
 - SSRF dari frontend → proxy path allowlist, bukan target bebas.
 - Akses lintas unit → validasi `unit_code` di setiap request.
 - Replay webhook → signature + timestamp + dedupe.

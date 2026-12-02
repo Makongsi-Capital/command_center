@@ -57,10 +57,12 @@ Estimasi dalam person-day (pd), indikatif.
 | E1 | Fondasi | Docker Compose dev + Postgres 18 | P0 | 2 |
 | E1 | Fondasi | Prisma 7 setup + driver adapter | P0 | 3 |
 | E1 | Fondasi | CI lint/typecheck/test/build | P0 | 3 |
-| E2 | Auth | Skema user/role/permission | P0 | 4 |
-| E2 | Auth | Login/logout/session | P0 | 5 |
+| E2 | Auth | Better Auth + generate schema | P0 | 3 |
+| E2 | Auth | Skema role/permission/unit | P0 | 3 |
+| E2 | Auth | Login/logout/session Better Auth | P0 | 4 |
 | E2 | Auth | RBAC guard Elysia | P0 | 4 |
 | E2 | Auth | Audit login & akses | P0 | 3 |
+| E2 | Auth | 2FA administrator (plugin) | P2 | 3 |
 | E3 | Registry | CRUD unit + test koneksi | P0 | 4 |
 | E3 | Admin | CRUD user/role/posisi | P0 | 6 |
 | E4 | Integrasi | Kontrak L1 + mock server | P0 | 8 |
@@ -97,7 +99,7 @@ Estimasi dalam person-day (pd), indikatif.
 | # | Risiko | Dampak | Mitigasi |
 |---|---|---|---|
 | R1 | BU belum siap API | Integrasi tertunda | Mock server + kontrak lebih awal; pilot 1 unit |
-| R2 | Identitas tersebar | User/role tidak konsisten | OIDC/IdP tunggal; migrasi bertahap |
+| R2 | Identitas tersebar | User/role tidak konsisten | Better Auth untuk user + OIDC/IdP untuk BU; migrasi bertahap |
 | R3 | Data BU kotor | Dashboard salah | Rekonsiliasi + status `stale`; jangan auto-koreksi |
 | R4 | Scope creep ke fitur BU | Proyek melebar | [Non-tujuan di 01](./01-ruang-lingkup-dan-tujuan.md); change request formal |
 | R5 | PostgreSQL 18 volume salah | Data hilang saat recreate | Volume `/var/lib/postgresql`; uji restore |
@@ -132,7 +134,7 @@ Estimasi dalam person-day (pd), indikatif.
 
 ## 5. Pertanyaan terbuka
 
-1. Siapa penyedia identitas utama: auth internal, Keycloak, atau IdP korporat?
+1. Apakah Better Auth dipakai sebagai OIDC provider untuk BU, atau perlu IdP korporat/Keycloak?
 2. Apakah OIDC untuk BU diperlukan pada fase pertama atau fase kedua?
 3. Berapa jumlah pengguna dan unit pada 12 bulan pertama?
 4. Di mana host produksi: on-prem, VPS, atau cloud lain?

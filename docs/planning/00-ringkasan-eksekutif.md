@@ -21,6 +21,7 @@ Membangun **Command Center** sebagai aplikasi tata kelola grup yang terpisah dar
 - Satu tempat bagi administrator untuk mengelola pengguna, role, posisi, KPI, dan registry unit.
 - Satu standar API yang wajib dipatuhi setiap Business Unit.
 - Data operasional tetap milik unit; Command Center membaca lewat API dan menyimpan cache.
+- Autentikasi user memakai **Better Auth** di Elysia dengan sesi HttpOnly; integrasi service memakai OAuth2 client credentials.
 
 ## 3. Ruang lingkup
 
@@ -66,7 +67,7 @@ Detail: [02 — Arsitektur](./02-arsitektur.md).
 | BU belum siap API | Integrasi tertunda | Mock server + pilot 1 unit |
 | Data BU tidak konsisten | Dashboard salah | Rekonsiliasi + label stale |
 | Scope melebar ke fitur BU | Proyek tidak selesai | Non-tujuan di [01](./01-ruang-lingkup-dan-tujuan.md) |
-| Identitas tersebar | Akses tidak konsisten | OIDC/IdP tunggal |
+| Identitas tersebar | Akses tidak konsisten | Better Auth + OIDC/IdP untuk BU |
 | Satu host Docker | Downtime | Backup, monitoring, rencana HA |
 
 ## 8. Keputusan yang dibutuhkan

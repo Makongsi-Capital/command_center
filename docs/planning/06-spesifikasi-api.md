@@ -10,18 +10,26 @@
 
 | Kontrak | Konsumen | Autentikasi | Tujuan |
 |---|---|---|---|
-| **CC API** | `cc-web` (SvelteKit) | Sesi cookie / JWT | UI Command Center |
+| **CC API** | `cc-web` (SvelteKit) | **Better Auth** session cookie | UI Command Center |
 | **BU API Standard** | `cc-api`/`cc-worker` | OAuth2 client credentials | Integrasi ke BU |
 
 Keduanya memakai konvensi yang sama: `/v1`, JSON, `snake_case`, envelope, RFC 9457, dan `X-Request-Id`.
 
+**Pengecualian:** endpoint Better Auth (`/api/auth/*`) mengikuti kontrak Better Auth dan mengelola cookie sesi sendiri. Route Command Center yang dilindungi memakai macro Elysia `auth: true` yang memanggil `auth.api.getSession({ headers })`.
+
 ### Rute CC API
+
+**Better Auth** dipasang di `/api/auth/*` melalui `app.mount(auth.handler)`. Endpoint ini memakai format dan cookie Better Auth, bukan envelope `{data, meta}`. Browser memanggil cc-web, lalu cc-web mem-proxy `/api/*` ke cc-api; karena itu cookie dan `BETTER_AUTH_URL` memakai origin publik cc-web.
+
+**Proxy:** cc-web menyediakan catch-all `src/routes/api/[...path]/+server.ts` yang meneruskan method, body, `cookie`, `origin`, dan `x-forwarded-*` ke `API_INTERNAL_URL`, serta mengembalikan `set-cookie` dari cc-api. Gunakan `headers.getSetCookie()` (atau penanganan multi-cookie setara) agar beberapa cookie (session + cache) tidak tergabung. Jangan memanggil cc-api langsung dari browser.
 
 | Method | Path | Kegunaan |
 |---|---|---|
-| `POST` | `/v1/auth/login` | Login |
-| `POST` | `/v1/auth/logout` | Logout |
-| `GET` | `/v1/me` | Profil dan akses |
+| `POST` | `/api/auth/sign-up/email` | Registrasi (bila diaktifkan) |
+| `POST` | `/api/auth/sign-in/email` | Login email/password |
+| `POST` | `/api/auth/sign-out` | Logout |
+| `GET` | `/api/auth/get-session` | Sesi aktif |
+| `GET` | `/v1/me` | Profil + role/unit dari Command Center |
 | `GET` | `/v1/users` | Daftar pengguna |
 | `POST` | `/v1/users` | Buat pengguna |
 | `PATCH` | `/v1/users/{id}` | Ubah pengguna |
@@ -74,12 +82,14 @@ Semua respons sukses:
 
 Error memakai RFC 9457. Validasi request memakai TypeBox Elysia; validasi environment memakai Zod.
 
-### OpenAPI dan tipe klien
+### OpenAPI dan tipe bersama
 
 - Elysia menghasilkan OpenAPI 3.1 di `/openapi.json` dan dokumentasi di `/docs`.
-- `packages/contracts` menyimpan schema bersama yang dipakai Elysia dan SvelteKit.
-- Gunakan Eden Treaty untuk memanggil API dari SvelteKit dengan tipe yang sama.
-- CI menjalankan Spectral untuk lint OpenAPI.
+- `packages/contracts` menyimpan schema request/response Elysia (TypeBox) dan tipe DTO turunannya; dipakai API dan frontend (type-only).
+- `packages/types` me-re-export **type-only** model Prisma dari `packages/db/generated/prisma` agar frontend dan backend memakai tipe yang sama.
+- Frontend memakai API client tipis `apps/web/src/lib/api.ts` berbasis `fetch`, dengan tipe DTO dari `@cc/contracts`; tidak ada generated client Elysia.
+- `apps/web` tidak boleh mengimpor `@cc/db` atau `PrismaClient`; CI memeriksa bundle browser.
+- CI menjalankan Spectral untuk lint OpenAPI dan contract test terhadap implementasi.
 - Breaking change wajib `/v2`.
 
 ---

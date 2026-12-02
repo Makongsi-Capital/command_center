@@ -75,7 +75,7 @@
 | `_pengujian/` | Adaptasi menjadi acceptance/E2E |
 | Data contoh | Seed untuk demo |
 | Cloudflare Worker/D1/R2/KV | Dibuang |
-| Auth password per unit + HMAC | Diganti OIDC/OAuth2 |
+| Auth password per unit + HMAC | Diganti **Better Auth** (user) + OAuth2 client credentials (service) |
 
 **Langkah:**
 

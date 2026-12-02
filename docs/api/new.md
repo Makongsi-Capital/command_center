@@ -198,7 +198,7 @@ volumes:
 | `cc-api` | Command Center | Identitas, role, KPI, registry, workflow lintas unit, cache |
 | `cc-postgres` | Command Center | Database Command Center |
 | `cc-worker` | Command Center | Job async: sinkronisasi, rekonsiliasi, notifikasi |
-| `auth-api` | Platform | OIDC/OAuth2, token user & service |
+| `auth-api` (atau modul di `cc-api` sampai diekstrak) | Platform | Better Auth (user), OAuth2 client credentials (service), JWKS |
 | `queue` | Platform | Antrean async, retry, dead-letter |
 | `observability` | Platform | Log, metrik, tracing, alert |
 | `<unit>-frontend` | BU | UI unit |
@@ -236,7 +236,15 @@ Standar ini wajib diimplementasikan setiap BU. Command Center menyediakan OpenAP
 
 ### 6.3 Autentikasi dan otorisasi
 
-**User:** OIDC/OAuth2. Token akses memuat klaim:
+**User di Command Center:** WAJIB memakai **Better Auth** yang dijalankan di Elysia (`apps/api`, atau `apps/auth` bila diekstrak) dengan adapter Prisma/PostgreSQL.
+
+- Better Auth menangani pendaftaran dan login email+password, sesi HttpOnly, verifikasi email, OAuth provider opsional, rate limit, serta plugin admin/2FA bila diaktifkan.
+- Tabel `user`, `session`, `account`, dan `verification` dikelola Better Auth. Command Center DILARANG membuat tabel password/sesi sendiri.
+- Handler dipasang di `/api/auth/*` (basePath default) melalui `app.mount(auth.handler)`. Route yang dilindungi memakai macro `auth: true` dan `auth.api.getSession`.
+- Environment wajib: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`; origin frontend didaftarkan di `trustedOrigins`.
+- Peran dan akses per unit tetap menjadi data Command Center (`user_unit_roles`, `roles`, `permissions`) dan tidak disimpan di tabel Better Auth.
+
+**Untuk identitas user yang dipakai BU (SSO):** gunakan OIDC provider dari Better Auth atau IdP korporat. Token yang diterima BU memuat klaim:
 
 ```json
 {
@@ -293,6 +301,8 @@ grant_type=client_credentials
 | `Retry-After` | Response 429/503 | Detik sampai boleh retry |
 
 Bila GET tidak membawa `X-Request-Id`, BU membuat ID sendiri dan mengembalikannya di header serta `meta.request_id`.
+
+`Authorization: Bearer` berlaku untuk **service-to-service ke BU**. Untuk pengguna di Command Center, autentikasi memakai **cookie sesi Better Auth** dan tidak mengirim header `Authorization`.
 
 ### 6.5 Envelope respons
 

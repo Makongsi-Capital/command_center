@@ -70,9 +70,11 @@ PORT=3000
 DATABASE_URL=postgresql://cc:secret@cc-postgres:5432/cc
 SHADOW_DATABASE_URL=postgresql://cc:secret@cc-postgres:5432/cc_shadow
 
-# Auth
-AUTH_SECRET=change-me
-SESSION_TTL_HOURS=8
+# Auth user (Better Auth)
+BETTER_AUTH_SECRET=change-me-min-32-characters
+BETTER_AUTH_URL=https://cc.mawgroup.id
+
+# Service token (OAuth2 untuk BU)
 JWT_ISSUER=https://auth.mawgroup.id
 JWT_AUDIENCE=cc-api
 
@@ -102,6 +104,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
 | `typecheck` | `bun run --filter '*' typecheck` | TypeScript |
 | `test` | `bun test` | Unit/integration |
 | `test:e2e` | `bunx playwright test` | E2E |
+| `auth:generate` | `bun run --filter @cc/api auth:generate` | Generate schema Better Auth |
 | `db:generate` | `bun run --filter @cc/db db:generate` | Generate client |
 | `db:migrate` | `bun run --filter @cc/db db:migrate` | Migrasi dev |
 | `db:deploy` | `bun run --filter @cc/db db:deploy` | Migrasi prod |
@@ -118,6 +121,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
 | Queue menumpuk | Cek `pg-boss`; tingkatkan worker; cek job gagal |
 | Database penuh | Cek ukuran tabel/cache; arsipkan; perluas volume |
 | Backup gagal | Jalankan backup manual; alert ke DevOps; jangan deploy |
+| Schema Better Auth berubah | Jalankan `auth:generate`, review diff, buat migrasi, deploy |
+| Sesi pengguna dicabut massal | Nonaktifkan user, hapus sesi Better Auth, audit log |
 | Kebocoran akses | Nonaktifkan sesi, rotasi secret, audit log, incident report |
 
 ---

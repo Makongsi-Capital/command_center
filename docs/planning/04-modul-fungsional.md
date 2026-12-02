@@ -19,16 +19,18 @@
 
 | Fitur | Detail |
 |---|---|
-| Login | Email/username + password (Argon2id), sesi HttpOnly |
-| Logout | Hapus sesi dan cookie |
-| Session | Opaque token 256-bit, hash di database, TTL 8 jam |
+| Login | **Better Auth** email/password; OAuth provider opsional |
+| Logout | Better Auth `sign-out`; sesi dihapus |
+| Session | Dikelola Better Auth (cookie HttpOnly, `expiresIn` dapat dikonfigurasi) |
+| Verifikasi email | Better Auth; dapat diwajibkan sebelum akses |
+| 2FA | Plugin Better Auth; diaktifkan untuk admin |
 | Role | `system_admin`, `board`, `head_bu`, `manager`, `finance`, `admin`, `operational`, `read_only` |
 | Permission | Berbasis aksi (`user.read`, `user.write`, `unit.read`, `kpi.write`, `integration.run`, `audit.read`) |
-| Unit access | Satu user dapat punya role di beberapa unit |
-| Service client | Client ID/secret untuk Command Center → BU |
-| Audit | Login, logout, perubahan role, perubahan akses |
+| Unit access | Satu user dapat punya role di beberapa unit (`user_unit_roles`) |
+| Service client | OAuth2 client ID/secret untuk Command Center → BU (terpisah dari Better Auth) |
+| Audit | Hook Better Auth + audit log Command Center untuk login, logout, perubahan role, perubahan akses |
 
-**Catatan:** auth dimulai sebagai modul di `apps/api`; dapat diekstrak menjadi `apps/auth` saat OIDC untuk BU diaktifkan.
+**Catatan:** Better Auth dimulai sebagai modul di `apps/api` (`src/auth.ts`); dapat diekstrak menjadi `apps/auth` saat OIDC provider untuk BU diaktifkan. Tabel auth (`user`, `session`, `account`, `verification`) dihasilkan Better Auth, bukan ditulis manual.
 
 ### Registry unit (M2)
 

@@ -16,7 +16,7 @@ cc-web (SvelteKit + Bun, adapter-node)
    │  /api/* proxy + SSR fetch
    ▼
 cc-api (ElysiaJS + Bun)
-   ├── auth module (sesi, JWT, service client)
+   ├── Better Auth (user) + service client OAuth2
    ├── governance module (users, roles, positions, KPI, units)
    ├── integration hub (sync, webhook, reconciliation)
    ├── reporting module (group summary, finance, projects)
@@ -31,8 +31,8 @@ cc-api (ElysiaJS + Bun)
 ### Alur request
 
 1. Browser memanggil `cc-web` melalui HTTPS.
-2. `cc-web` memvalidasi sesi (cookie HttpOnly) dan mem-proxy `/api/*` ke `cc-api` di `maw-internal`.
-3. `cc-api` memvalidasi token/role, menjalankan query ke `cc-postgres`, dan mengembalikan envelope standar.
+2. `cc-web` mem-proxy `/api/*` (termasuk `/api/auth/*`) ke `cc-api` di `maw-internal`, meneruskan cookie dan `set-cookie`.
+3. `cc-api` memvalidasi sesi dengan **Better Auth** (`auth.api.getSession`), mengecek role/permission, menjalankan query ke `cc-postgres`, dan mengembalikan envelope standar.
 4. Untuk data BU, `cc-api` **tidak** membuka koneksi database. Ia memanggil API BU dengan OAuth2 client credentials.
 5. Job sinkronisasi berjalan di `cc-worker`, menyimpan cursor dan cache, serta menulis error ke tabel integrasi.
 
