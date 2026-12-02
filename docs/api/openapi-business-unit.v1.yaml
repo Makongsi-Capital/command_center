@@ -1,1895 +1,2871 @@
 openapi: 3.1.0
 info:
-  title: MAW Group — Business Unit API
-  version: 1.0.0
-  summary: Kontrak standar API untuk aplikasi Business Unit MAW Group.
+  title: MAW Group — Kontrak Integrasi Aplikasi Unit
+  version: 2.0.0
+  summary: Kontrak aktual antara MAW Group OS dan website unit, serta antar unit.
   description: |
-    Setiap Business Unit menyediakan API ini agar Command Center dapat menarik data
-    operasional secara aman, inkremental, dan dapat direkonsiliasi.
+    **Kontrak ini mencerminkan kode yang berjalan**, bukan usulan topologi.
+    Nama file `openapi-business-unit.v1.yaml` dipertahankan agar tautan lama tidak putus;
+    versi kontrak di dalamnya adalah **2.0.0**.
 
-    Topologi deployment: semua API berada di Docker network internal (`maw-internal`);
-    hanya frontend yang publik dan mem-proxy request ke API. Base URL di bawah adalah
-    DNS internal, bukan URL publik.
+    Sumber: paket `MAW-Group-Kode-2026-12-02` (Cloudflare Workers + D1 + R2/KV).
 
-    Standar lengkap dan aturan bisnis ada di `business-unit-api-standard.md`.
+    Tiga kanal:
+    1. **SSO** — browser membawa tiket HMAC 60 detik sekali pakai ke `GET /sso`.
+    2. **MAW → unit** — `POST /api/sipatuo/*` ditandatangani `x-sipatuo-ts` + `x-sipatuo-sig`.
+    3. **Unit ↔ unit** — `POST /api/unit/*`, `/api/tagihan-unit`, dan callback status,
+       ditandatangani `x-maw-ts` + `x-maw-sig` atau `x-bn-ts` + `x-bn-sig`.
+
+    Aturan umum:
+    - Semua endpoint integrasi hanya menerima **POST**; `GET /health` dan `GET /sso` pengecualian.
+    - Signature = `hex(HMAC-SHA256(secret, ts + "." + rawBody))`.
+    - Jendela waktu: ±60 detik (`x-sipatuo-*`), ±300 detik (`x-maw-*`, `x-bn-*`).
+    - Respons sukses `{ "ok": true, ... }`; gagal `{ "ok": false, "message": "..." }`.
+    - Tidak ada envelope `data`/`meta`, tidak ada URL versi, tidak ada header Idempotency-Key.
+    - Idempotensi memakai kunci bisnis `ref` (pekerjaan/gambar/permintaan/order) atau `nomor`
+      (tagihan).
+    - Tidak ada change feed; MAW menerima **ringkasan agregat + daftar terbatas** dan membaca ulang
+      tiap 5 menit.
+
+    Detail aturan bisnis ada di `business-unit-api-standard.md`.
   contact:
     name: MAW Group Integration Team
-    email: integration@mawgroup.id
   license:
     name: Internal — MAW Group
 
 servers:
-  - url: http://{unit}-api:8080/v1
-    description: Docker internal network (maw-internal); tidak dipublikasikan
-    variables:
-      unit:
-        default: tajama
-        enum: [tajama, natara, daarp, azetta, bangun-nusa, ati, herfee]
-  - url: http://localhost:8080/v1
-    description: Local development
-
-security:
-  - oauth2: [bu.read]
+  - url: https://maw-group.natarakonstruksi.workers.dev
+    description: MAW Group OS (portal & holding)
+  - url: https://kendali-natara-v2.natarakonstruksi.workers.dev
+    description: KENDALI — Natara Konstruksi (NK)
+  - url: https://daarp.natarakonstruksi.workers.dev
+    description: Ruaka Studio — kode unit DAARP
+  - url: https://bangun-nusa.natarakonstruksi.workers.dev
+    description: Bangun Nusa (BN)
+  - url: https://ati.natarakonstruksi.workers.dev
+    description: Akademi Tukang Indonesia (ATI)
+  - url: https://tajama-website.tajama.workers.dev
+    description: TAJAMA Workspace (TJM) + HERFEE (HRF)
 
 tags:
   - name: System
-  - name: Sync
-  - name: Projects
-  - name: Opportunities
-  - name: Requests
-  - name: Finance
-  - name: Workforce
-  - name: Materials
-  - name: Design
-  - name: KPI
+    description: Kesehatan dan login
+  - name: MAW
+    description: Kanal MAW Group OS → unit
+  - name: Pekerjaan
+    description: Natara → TAJAMA
+  - name: Gambar
+    description: Natara/TAJAMA → Ruaka Studio
+  - name: Tenaga
+    description: Natara → ATI
+  - name: Material
+    description: Unit → Bangun Nusa
+  - name: Tagihan
+    description: Tagihan antar unit
+  - name: Callback
+    description: Kabar status dari unit tujuan ke unit asal
 
 paths:
   /health:
     get:
       tags: [System]
-      summary: Health check
-      security: []
+      summary: Health check sederhana
+      description: Tersedia di setiap Worker. Tidak memerlukan autentikasi.
       operationId: getHealth
+      security: []
       responses:
         '200':
-          description: Unit sehat
+          description: Unit hidup
           content:
-            application/json:
+            text/plain:
               schema:
-                $ref: '#/components/schemas/Health'
-        '503':
-          description: Unit tidak siap
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Health'
+                type: string
+                const: ok
 
-  /meta:
+  /sso:
     get:
       tags: [System]
-      summary: Profil dan kapabilitas unit
-      operationId: getUnitMeta
-      responses:
-        '200':
-          description: Metadata unit
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UnitMetaSingle'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /changes:
-    get:
-      tags: [Sync]
-      summary: Change feed untuk sinkronisasi inkremental
-      operationId: listChanges
+      summary: Masuk dari MAW Group OS memakai tiket
+      description: |
+        Disediakan oleh **setiap website unit** (bukan MAW). Tiket `<payload>.<signature>` (base64url). Payload `{ v, iss:"sipatuo", aud:<KODE>,
+        sub:<username>, name, iat, exp, jti }`. Signature HMAC-SHA256 dengan `SSO_SECRET` unit.
+        Tiket berlaku 60 detik dan sekali pakai (`sso_jti`). Unit tidak membuat akun otomatis.
+        Sukses: `303` ke beranda dengan cookie sesi.
+      operationId: ssoMasuk
+      security: []
       parameters:
-        - name: since
+        - name: t
           in: query
           required: true
-          description: Waktu server BU; hanya perubahan setelah waktu ini yang dikembalikan.
-          schema:
-            $ref: '#/components/schemas/Timestamp'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/Limit'
-        - name: entity
-          in: query
-          description: Filter satu jenis entity.
-          schema:
-            $ref: '#/components/schemas/EntityType'
-      responses:
-        '200':
-          description: Daftar perubahan
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ChangeEventList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '410':
-          $ref: '#/components/responses/CursorExpired'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /projects:
-    get:
-      tags: [Projects]
-      summary: Daftar project
-      operationId: listProjects
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: updated_before
-          in: query
-          schema:
-            $ref: '#/components/schemas/Timestamp'
-        - name: status
-          in: query
           schema:
             type: string
-            enum: [DRAFT, ACTIVE, ON_HOLD, COMPLETED, CANCELLED]
-        - name: origin
+          description: Tiket SSO base64url.
+        - name: ke
           in: query
+          required: false
           schema:
             type: string
-            enum: [EXTERNAL_DIRECT, RUMSY, AZETTA, INTERNAL_MAW, OTHER]
+            enum: [herfee]
+          description: Tujuan khusus. Hanya dipakai TAJAMA untuk HERFEE (HRF).
       responses:
-        '200':
-          description: Daftar project
+        '303':
+          description: Sesi dibuat; redirect ke beranda unit
           headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProjectList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /projects/{id}:
-    get:
-      tags: [Projects]
-      summary: Detail project
-      operationId: getProject
-      parameters:
-        - $ref: '#/components/parameters/IdPath'
-      responses:
-        '200':
-          description: Detail project
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-            ETag:
-              $ref: '#/components/headers/ETag'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProjectSingle'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /project-progress:
-    get:
-      tags: [Projects]
-      summary: Daftar progress project
-      operationId: listProjectProgress
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: project_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: period_from
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
-        - name: period_to
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
-      responses:
-        '200':
-          description: Daftar progress
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProjectProgressList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /opportunities:
-    get:
-      tags: [Opportunities]
-      summary: Daftar opportunity yang melibatkan unit
-      operationId: listOpportunities
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [SIGNAL, IDENTIFIED, QUALIFIED, ESTIMATING, PROPOSAL, NEGOTIATION, WON, LOST]
-        - name: confidence
-          in: query
-          schema:
-            type: string
-            enum: [LOW, MEDIUM, HIGH]
-      responses:
-        '200':
-          description: Daftar opportunity
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpportunityList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    post:
-      tags: [Opportunities]
-      summary: Terima sinyal opportunity dari Command Center
-      description: |
-        Endpoint Level 3. BU menerima salinan eksekusi; state kanonik tetap di Command Center.
-      operationId: createOpportunitySignal
-      security:
-        - oauth2: [bu.write]
-      parameters:
-        - $ref: '#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OpportunityCreate'
-      responses:
-        '201':
-          description: Sinyal diterima
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
             Location:
-              description: URL resource yang dibuat
               schema:
                 type: string
-                format: uri
-            Idempotent-Replay:
-              description: true jika respons berasal dari replay
-              schema:
-                type: boolean
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpportunitySingle'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /requests:
-    get:
-      tags: [Requests]
-      summary: Daftar request yang melibatkan unit
-      operationId: listRequests
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [NEW, ACKNOWLEDGED, IN_PROGRESS, BLOCKED, DONE, CANCELLED, REJECTED]
-        - name: request_type
-          in: query
-          schema:
-            $ref: '#/components/schemas/RequestType'
-        - name: direction
-          in: query
-          schema:
-            type: string
-            enum: [IN, OUT]
-      responses:
-        '200':
-          description: Daftar request
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
-    post:
-      tags: [Requests]
-      summary: Terima request lintas unit dari Command Center
-      description: |
-        Endpoint Level 3. BU menyimpan salinan eksekusi lalu melaporkan perubahan status
-        melalui webhook.
-      operationId: createRequest
-      security:
-        - oauth2: [bu.write]
-      parameters:
-        - $ref: '#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RequestCreate'
-      responses:
-        '201':
-          description: Request dibuat
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-            Location:
-              description: URL resource yang dibuat
+            Set-Cookie:
               schema:
                 type: string
-                format: uri
-            Idempotent-Replay:
-              description: true jika respons berasal dari replay
-              schema:
-                type: boolean
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RequestSingle'
         '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+          description: Tiket tidak valid, kedaluwarsa, atau sudah dipakai
+          content:
+            text/html:
+              schema:
+                type: string
 
-  /requests/{id}:
-    patch:
-      tags: [Requests]
-      summary: Perbarui status eksekusi request
-      operationId: updateRequestStatus
+  /api/sipatuo/verify-login:
+    post:
+      tags: [MAW]
+      summary: MAW memeriksa username & password karyawan unit
+      description: |
+        Disediakan oleh **setiap website unit**. Dipanggil server-ke-server oleh `maw-group`. Body maksimum 4.000 byte.
+        `jabatan` harus berupa nama role yang dikenal MAW untuk unit tersebut.
+        TAJAMA menambahkan `unitLain` agar MAW memberi akses HRF.
+      operationId: sipatuoVerifyLogin
       security:
-        - oauth2: [bu.write]
+        - sipatuoHmac: []
       parameters:
-        - $ref: '#/components/parameters/IdPath'
-        - $ref: '#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SipatuoTs'
+        - $ref: '#/components/parameters/SipatuoSig'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RequestPatch'
+              $ref: '#/components/schemas/VerifyLoginRequest'
       responses:
         '200':
-          description: Request diperbarui
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-            ETag:
-              $ref: '#/components/headers/ETag'
+          description: Password benar
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RequestSingle'
+                $ref: '#/components/schemas/VerifyLoginResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          $ref: '#/components/responses/NotConfigured'
+
+  /api/sipatuo/ringkasan:
+    post:
+      tags: [MAW]
+      summary: Ringkasan agregat baca-saja untuk dashboard MAW
+      description: |
+        Disediakan oleh **setiap website unit**. Body maksimum 4.000 byte. Hasil di-cache 5 menit di Cloudflare. Bentuk field berbeda per
+        unit; MAW menormalkan sendiri. Field yang dipakai MAW: `ok`, `unit`, `generatedAt`, `kas`,
+        `tagihanUnit[]`, `logTagihan[]`, plus field khusus unit (lihat schema).
+      operationId: sipatuoRingkasan
+      security:
+        - sipatuoHmac: []
+      parameters:
+        - $ref: '#/components/parameters/SipatuoTs'
+        - $ref: '#/components/parameters/SipatuoSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                dari:
+                  type: string
+                  const: maw-group-os
+      responses:
+        '200':
+          description: Ringkasan unit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ringkasan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/NotConfigured'
+
+  /api/sipatuo/laporan-pelatihan:
+    post:
+      tags: [MAW]
+      summary: Tanggapan Direksi atas laporan pelatihan ATI
+      description: |
+        Hanya tersedia di website ATI. MAW menandai laporan sudah dibaca dan mengirim catatan.
+        Body maksimum 6.000 byte.
+      operationId: sipatuoLaporanPelatihan
+      security:
+        - sipatuoHmac: []
+      parameters:
+        - $ref: '#/components/parameters/SipatuoTs'
+        - $ref: '#/components/parameters/SipatuoSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaporanPelatihanRequest'
+      responses:
+        '200':
+          description: Tanggapan tersimpan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/NotConfigured'
+
+  /api/unit/pekerjaan:
+    post:
+      tags: [Pekerjaan]
+      summary: Natara mengirim SPK pekerjaan ke TAJAMA
+      description: |
+        Disediakan oleh **TAJAMA**. Header `x-maw-unit: NK`. Kunci: `TAJAMA_KEY` (KENDALI) =
+        `KUNCI_NK` (TAJAMA). Idempoten per `ref`.
+      operationId: kirimPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PekerjaanRequest'
+      responses:
+        '200':
+          description: Pekerjaan diterima atau sudah ada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PekerjaanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+
+  /api/unit/pekerjaan/status:
+    post:
+      tags: [Pekerjaan]
+      summary: Status pekerjaan TAJAMA
+      operationId: statusPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
+      responses:
+        '200':
+          description: Status terbaru
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PekerjaanResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/pekerjaan/ubah:
+    post:
+      tags: [Pekerjaan]
+      summary: Natara mengubah SPK
+      description: Hanya kolom yang dikirim yang diubah. Status pekerjaan TAJAMA tidak berubah.
+      operationId: ubahPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RefOnly'
+                - $ref: '#/components/schemas/PekerjaanRequest'
+      responses:
+        '200':
+          description: Perubahan diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PekerjaanResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/pekerjaan/hapus:
+    post:
+      tags: [Pekerjaan]
+      summary: Natara menghapus pekerjaan
+      description: Ditolak bila sudah ada tagihan/pembayaran.
+      operationId: hapusPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
+      responses:
+        '200':
+          description: Dihapus, atau sudah tidak ada (idempoten)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  ok:
+                    type: boolean
+                  dihapus:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/unit/pekerjaan/komplain:
+    post:
+      tags: [Pekerjaan]
+      summary: Komplain dari Natara, atau penutupan komplain
+      operationId: komplainPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KomplainRequest'
+      responses:
+        '200':
+          description: Komplain dicatat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/pekerjaan/inspeksi:
+    post:
+      tags: [Pekerjaan]
+      summary: Hasil inspeksi QC Natara
+      operationId: inspeksiPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspeksiRequest'
+      responses:
+        '200':
+          description: Hasil dicatat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/pekerjaan/batal:
+    post:
+      tags: [Pekerjaan]
+      summary: Natara membatalkan pekerjaan
+      operationId: batalPekerjaan
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref, alasan]
+              properties:
+                ref:
+                  type: string
+                alasan:
+                  type: string
+      responses:
+        '200':
+          description: Dibatalkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PekerjaanResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/gambar:
+    post:
+      tags: [Gambar]
+      summary: Permintaan gambar dari Natara atau TAJAMA ke Ruaka Studio
+      description: |
+        Disediakan oleh **Ruaka Studio (DAARP)**. `x-maw-unit: NK` atau `TJM`.
+        Kunci: `DAARP_KEY` di pengirim = `KUNCI_NK`/`KUNCI_TJM` di Ruaka. Idempoten per `ref`.
+      operationId: kirimPermintaanGambar
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GambarRequest'
+      responses:
+        '200':
+          description: Permintaan diterima atau sudah ada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GambarResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/gambar/status:
+    post:
+      tags: [Gambar]
+      summary: Status permintaan gambar
+      operationId: statusGambar
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
+      responses:
+        '200':
+          description: Status terbaru
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GambarResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/gambar/ubah:
+    post:
+      tags: [Gambar]
+      summary: Pengirim mengubah isi permintaan gambar
+      operationId: ubahGambar
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GambarUbahRequest'
+      responses:
+        '200':
+          description: Perubahan diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GambarResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/gambar/hapus:
+    post:
+      tags: [Gambar]
+      summary: Pengirim menghapus permintaan gambar
+      operationId: hapusGambar
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
+      responses:
+        '200':
+          description: Dihapus, atau sudah tidak ada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  ok:
+                    type: boolean
+                  dihapus:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/unit/gambar/batal:
+    post:
+      tags: [Gambar]
+      summary: Pengirim membatalkan permintaan gambar
+      description: Ditolak bila gambar sudah dikirim atau menunggu revisi; gunakan tanggapan serah terima.
+      operationId: batalGambar
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref, alasan]
+              properties:
+                ref:
+                  type: string
+                alasan:
+                  type: string
+      responses:
+        '200':
+          description: Dibatalkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GambarResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
 
-  /finance-entries:
-    get:
-      tags: [Finance]
-      summary: Daftar entri keuangan
-      operationId: listFinanceEntries
+  /api/unit/gambar/tanggapan:
+    post:
+      tags: [Gambar]
+      summary: Pengirim menanggapi serah terima gambar
+      operationId: tanggapanGambar
+      security:
+        - mawHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: entry_type
-          in: query
-          schema:
-            type: string
-            enum: [REVENUE, EXPENSE, RECEIVABLE, PAYABLE]
-        - name: source_type
-          in: query
-          schema:
-            type: string
-            enum: [EXTERNAL, INTERCOMPANY, HOLDING, KSPPS_PROGRAM]
-        - name: date_from
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
-        - name: date_to
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
+        - $ref: '#/components/parameters/MawUnitNKatauTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GambarTanggapanRequest'
       responses:
         '200':
-          description: Daftar entri keuangan
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Tanggapan dicatat
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FinanceEntryList'
+                $ref: '#/components/schemas/GambarResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
-  /obligations:
-    get:
-      tags: [Finance]
-      summary: Daftar kewajiban unit
-      operationId: listObligations
+  /api/unit/permintaan:
+    post:
+      tags: [Tenaga]
+      summary: Natara mengirim permintaan tenaga ke ATI
+      description: |
+        Disediakan oleh **ATI**. `x-maw-unit: NK`. Kunci `ATI_KEY` (KENDALI) = `KUNCI_NK` (ATI).
+        Idempoten per `ref`.
+      operationId: kirimPermintaanTenaga
+      security:
+        - mawHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: obligation_type
-          in: query
-          schema:
-            $ref: '#/components/schemas/ObligationType'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [OPEN, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED]
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermintaanTenagaRequest'
       responses:
         '200':
-          description: Daftar kewajiban
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Permintaan diterima atau sudah ada
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ObligationList'
+                $ref: '#/components/schemas/PermintaanTenagaResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
-  /intercompany-transactions:
-    get:
-      tags: [Finance]
-      summary: Daftar transaksi intercompany
-      operationId: listIntercompanyTransactions
+  /api/unit/permintaan/status:
+    post:
+      tags: [Tenaga]
+      summary: Status permintaan tenaga
+      operationId: statusPermintaanTenaga
+      security:
+        - mawHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [OPEN, CONFIRMED, SETTLED, DISPUTED]
-        - name: direction
-          in: query
-          schema:
-            type: string
-            enum: [IN, OUT]
-        - name: counterparty_unit
-          in: query
-          schema:
-            $ref: '#/components/schemas/UnitCode'
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
       responses:
         '200':
-          description: Daftar transaksi intercompany
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Status terbaru
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IntercompanyTransactionList'
+                $ref: '#/components/schemas/PermintaanTenagaResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/permintaan/ubah:
+    post:
+      tags: [Tenaga]
+      summary: Natara mengubah permintaan tenaga
+      operationId: ubahPermintaanTenaga
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermintaanTenagaUbahRequest'
+      responses:
+        '200':
+          description: Perubahan diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermintaanTenagaResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
-  /payment-requests:
-    get:
-      tags: [Finance]
-      summary: Daftar permintaan pembayaran
-      operationId: listPaymentRequests
+  /api/unit/permintaan/hapus:
+    post:
+      tags: [Tenaga]
+      summary: Natara menghapus permintaan tenaga
+      description: Penugasan dilepas; tukang kembali tersedia.
+      operationId: hapusPermintaanTenaga
+      security:
+        - mawHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [PENDING, APPROVED, REJECTED, PAID, CANCELLED]
-        - name: date_from
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
-        - name: date_to
-          in: query
-          schema:
-            $ref: '#/components/schemas/BusinessDate'
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
       responses:
         '200':
-          description: Daftar permintaan pembayaran
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Dihapus, atau sudah tidak ada
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentRequestList'
+                type: object
+                additionalProperties: true
+                properties:
+                  ok:
+                    type: boolean
+                  dihapus:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/unit/permintaan/selesai:
+    post:
+      tags: [Tenaga]
+      summary: Natara menyelesaikan penugasan
+      operationId: selesaiPermintaanTenaga
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref]
+              properties:
+                ref:
+                  type: string
+                catatan:
+                  type: string
+      responses:
+        '200':
+          description: Selesai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermintaanTenagaResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/permintaan/batal:
+    post:
+      tags: [Tenaga]
+      summary: Natara membatalkan permintaan tenaga
+      operationId: batalPermintaanTenaga
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitNK'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref]
+              properties:
+                ref:
+                  type: string
+                alasan:
+                  type: string
+      responses:
+        '200':
+          description: Dibatalkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermintaanTenagaResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/katalog:
+    post:
+      tags: [Material]
+      summary: Katalog material Bangun Nusa
+      description: "Disediakan oleh **Bangun Nusa**. `x-bn-unit: NK|TJM|ATI`."
+      operationId: katalogMaterial
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Daftar material
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KatalogResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/unit/order:
+    post:
+      tags: [Material]
+      summary: Unit memesan material ke Bangun Nusa
+      description: |
+        Idempoten per `ref`. Bila ada perbedaan harga, order berstatus `nego`.
+        Barang yang tidak ada di katalog tetap diterima.
+      operationId: buatOrderMaterial
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRequest'
+      responses:
+        '201':
+          description: Order dibuat (atau dikembalikan bila `ref` sama)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '200':
+          description: "Order sudah ada; `ulang: true`"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
 
-  /workers:
-    get:
-      tags: [Workforce]
-      summary: Daftar tenaga kerja
-      operationId: listWorkers
+  /api/unit/order/status:
+    post:
+      tags: [Material]
+      summary: Status order material
+      operationId: statusOrderMaterial
+      security:
+        - bnHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [AVAILABLE, ASSIGNED, TRAINING, LEAVE, NOT_ACTIVE]
-        - name: skill
-          in: query
-          schema:
-            type: string
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
       responses:
         '200':
-          description: Daftar tenaga kerja
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Status terbaru
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WorkerList'
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/unit/order/nego:
+    post:
+      tags: [Material]
+      summary: Jawaban atas penawaran harga Bangun Nusa
+      operationId: negoOrderMaterial
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderNegoRequest'
+      responses:
+        '200':
+          description: Jawaban diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
-  /material-requests:
-    get:
-      tags: [Materials]
-      summary: Daftar kebutuhan material
-      operationId: listMaterialRequests
+  /api/unit/order/batal:
+    post:
+      tags: [Material]
+      summary: Unit membatalkan order
+      description: Hanya bila belum ada pengiriman.
+      operationId: batalOrderMaterial
+      security:
+        - bnHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [REQUESTED, APPROVED, PROCURING, DELIVERED, CANCELLED]
-        - name: project_id
-          in: query
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref, alasan]
+              properties:
+                ref:
+                  type: string
+                alasan:
+                  type: string
       responses:
         '200':
-          description: Daftar kebutuhan material
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Dibatalkan
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MaterialRequestList'
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/unit/order/terima:
+    post:
+      tags: [Material]
+      summary: Unit mengonfirmasi penerimaan barang
+      operationId: terimaOrderMaterial
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderTerimaRequest'
+      responses:
+        '200':
+          description: Penerimaan dicatat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
-  /design-signals:
-    get:
-      tags: [Design]
-      summary: Daftar sinyal desain
-      operationId: listDesignSignals
+  /api/unit/order/ubah:
+    post:
+      tags: [Material]
+      summary: Unit mengubah order
+      description: |
+        Hanya kolom yang dikirim yang diubah. Daftar `items` tidak dapat diganti setelah Bangun
+        Nusa menyiapkan/mengirim barang (`409`); ubah keterangan saja atau hapus lalu buat order baru.
+      operationId: ubahOrderMaterial
+      security:
+        - bnHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [DRAFT, SENT, QUALIFIED, CONVERTED, DROPPED]
-        - name: owner_unit
-          in: query
-          schema:
-            $ref: '#/components/schemas/UnitCode'
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderUbahRequest'
       responses:
         '200':
-          description: Daftar sinyal desain
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Perubahan diterapkan
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DesignSignalList'
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/unit/order/hapus:
+    post:
+      tags: [Material]
+      summary: Unit menghapus order
+      description: |
+        Dapat dilakukan kapan saja. Stok dari pengiriman dikembalikan dan tagihan internal
+        disesuaikan. Ditolak `409` bila tagihan internal untuk order ini sudah dibayar.
+      operationId: hapusOrderMaterial
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnit'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefOnly'
+      responses:
+        '200':
+          description: Dihapus
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  ok:
+                    type: boolean
+                  dihapus:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/tagihan-unit:
+    post:
+      tags: [Tagihan]
+      summary: Tagihan antar unit dan pembayarannya
+      description: |
+        Tersedia di Bangun Nusa, ATI, Ruaka Studio, TAJAMA, dan KENDALI.
+        Menerima `x-maw-unit`/`x-maw-ts`/`x-maw-sig` **atau** `x-bn-unit`/`x-bn-ts`/`x-bn-sig`.
+        Body maksimum 2.500.000 byte (bukti transfer base64).
+      operationId: tagihanUnit
+      security:
+        - mawHmac: []
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitOptAny'
+        - $ref: '#/components/parameters/MawTsOpt'
+        - $ref: '#/components/parameters/MawSigOpt'
+        - $ref: '#/components/parameters/BnUnitOptAny'
+        - $ref: '#/components/parameters/BnTsOpt'
+        - $ref: '#/components/parameters/BnSigOpt'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TagihanRequest'
+      responses:
+        '200':
+          description: Aksi diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TagihanResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
 
-  /kpi-actuals:
-    get:
-      tags: [KPI]
-      summary: Daftar actual KPI
-      description: Opsional. Command Center tetap dapat menghitung KPI dari data operasional.
-      operationId: listKpiActuals
+  /api/tajama/status:
+    post:
+      tags: [Callback]
+      summary: Kabar status pekerjaan dari TAJAMA ke KENDALI
+      description: "Disediakan oleh **KENDALI**. `x-maw-unit: TJM`. At-least-once."
+      operationId: callbackTajamaStatus
+      security:
+        - mawHmac: []
       parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/UpdatedSince'
-        - name: period
-          in: query
-          description: Bulan berjalan, format YYYY-MM.
-          schema:
-            type: string
-            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
-        - name: user_id
-          in: query
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/MawUnitTJM'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TajamaStatusCallback'
       responses:
         '200':
-          description: Daftar actual KPI
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
+          description: Diterima
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/KpiActualList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                $ref: '#/components/schemas/Ok'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/InternalError'
+
+  /api/daarp/status:
+    post:
+      tags: [Callback]
+      summary: Kabar status permintaan gambar dari Ruaka ke KENDALI/TAJAMA
+      description: "Disediakan oleh **KENDALI** dan **TAJAMA**. `x-maw-unit: DAARP`."
+      operationId: callbackDaarpStatus
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitDAARP'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DaarpStatusCallback'
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ati/status:
+    post:
+      tags: [Callback]
+      summary: Kabar status permintaan tenaga dari ATI ke KENDALI
+      description: "Disediakan oleh **KENDALI**. `x-maw-unit: ATI`."
+      operationId: callbackAtiStatus
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitATI'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AtiStatusCallback'
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ati/tukang:
+    post:
+      tags: [Callback]
+      summary: Sinkronisasi master tukang ATI → KENDALI
+      description: |
+        Disediakan oleh **KENDALI**. ATI mengirim salinan tukang agar Site Manager tetap dapat
+        memilih tukang pada absensi/upah harian. `x-maw-unit: ATI`.
+      operationId: callbackAtiTukang
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitATI'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AtiTukangSync'
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ati/tukang/hapus:
+    post:
+      tags: [Callback]
+      summary: Hapus/nonaktifkan salinan tukang di KENDALI
+      operationId: callbackAtiTukangHapus
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitATI'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [atiIds]
+              properties:
+                atiIds:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  description: Daftar ID tukang ATI yang dihapus. KENDALI menghapus salinan, atau menonaktifkannya bila sudah dipakai absensi/upah.
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ati/kehadiran:
+    post:
+      tags: [Callback]
+      summary: Kehadiran tukang dari KENDALI untuk ATI
+      description: |
+        Disediakan oleh **KENDALI**. ATI mengirim `{ atiIds, kendaliIds, dari, sampai }` dan
+        menerima baris absensi/upah (`{ ok, rows }`) untuk ditampilkan di profil tukang.
+      operationId: callbackAtiKehadiran
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitATI'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Payload kehadiran (lihat `kendali-natara-v2/src/worker.js`).
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ati/ekspor:
+    post:
+      tags: [Callback]
+      summary: ATI menarik snapshot data KENDALI untuk impor
+      description: |
+        Disediakan oleh **KENDALI**. ATI memanggil endpoint ini untuk mengambil data tukang,
+        pelatihan, asesmen, masalah lapangan, proyek, dan karyawan sebagai bahan impor.
+      operationId: callbackAtiEkspor
+      security:
+        - mawHmac: []
+      parameters:
+        - $ref: '#/components/parameters/MawUnitATI'
+        - $ref: '#/components/parameters/MawTs'
+        - $ref: '#/components/parameters/MawSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/bangun-nusa/status:
+    post:
+      tags: [Callback]
+      summary: Kabar status order material dari Bangun Nusa ke unit
+      description: |
+        Disediakan oleh **KENDALI**, **TAJAMA**, dan **ATI**. `x-bn-unit: BN`.
+        At-least-once; perlakukan sebagai status terbaru untuk `ref`.
+      operationId: callbackBangunNusaStatus
+      security:
+        - bnHmac: []
+      parameters:
+        - $ref: '#/components/parameters/BnUnitBN'
+        - $ref: '#/components/parameters/BnTs'
+        - $ref: '#/components/parameters/BnSig'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BangunNusaStatusCallback'
+      responses:
+        '200':
+          description: Diterima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
 components:
   securitySchemes:
-    oauth2:
-      type: oauth2
-      description: Client credentials dari Command Center; satu kredensial per unit.
-      flows:
-        clientCredentials:
-          tokenUrl: http://auth-api:8080/oauth2/token
-          scopes:
-            bu.read: Baca data operasional unit
-            bu.write: Kirim command lintas unit
-            bu.webhook: Kelola webhook (opsional)
-    apiKey:
+    sipatuoHmac:
       type: apiKey
       in: header
-      name: X-API-Key
+      name: x-sipatuo-sig
       description: |
-        Fallback untuk unit dengan stack sederhana. Wajib dipakai bersama HMAC
-        (X-Signature dan X-Timestamp).
+        Wajib bersama `x-sipatuo-ts`. Nilai `hex(HMAC-SHA256(SSO_SECRET, ts + "." + rawBody))`.
+        Jendela waktu ±60 detik.
+    mawHmac:
+      type: apiKey
+      in: header
+      name: x-maw-sig
+      description: |
+        Wajib bersama `x-maw-unit` dan `x-maw-ts`.
+        Nilai `hex(HMAC-SHA256(kunci_pasangan, ts + "." + rawBody))`. Jendela ±300 detik.
+    bnHmac:
+      type: apiKey
+      in: header
+      name: x-bn-sig
+      description: |
+        Wajib bersama `x-bn-unit` dan `x-bn-ts`.
+        Nilai `hex(HMAC-SHA256(KUNCI_<KODE>, ts + "." + rawBody))`. Jendela ±300 detik.
 
   parameters:
-    Limit:
-      name: limit
-      in: query
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 200
-        default: 50
-    Cursor:
-      name: cursor
-      in: query
-      description: Cursor opaque dari respons sebelumnya.
-      schema:
-        type: string
-    UpdatedSince:
-      name: updated_since
-      in: query
-      description: Hanya record dengan updated_at >= nilai ini.
-      schema:
-        $ref: '#/components/schemas/Timestamp'
-    IdPath:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    RequestId:
-      name: X-Request-Id
+    SipatuoTs:
+      name: x-sipatuo-ts
       in: header
       required: true
       schema:
         type: string
-        format: uuid
-    IdempotencyKey:
-      name: Idempotency-Key
+        pattern: '^[0-9]+$'
+      description: Unix detik saat permintaan dibuat.
+    SipatuoSig:
+      name: x-sipatuo-sig
       in: header
       required: true
       schema:
         type: string
-        format: uuid
-    IfMatch:
-      name: If-Match
+        pattern: '^[0-9a-f]+$'
+      description: hex HMAC-SHA256 dari `${ts}.${rawBody}`.
+    MawUnitNK:
+      name: x-maw-unit
       in: header
       required: true
-      description: Nilai version/ETag yang diterima dari GET sebelumnya.
       schema:
         type: string
-        example: '"4"'
-
-  headers:
-    XRequestId:
-      description: ID permintaan yang dikembalikan dari request
+        const: NK
+    MawUnitTJM:
+      name: x-maw-unit
+      in: header
+      required: true
       schema:
         type: string
-        format: uuid
-    ETag:
-      description: Versi record untuk optimistic locking
+        const: TJM
+    MawUnitDAARP:
+      name: x-maw-unit
+      in: header
+      required: true
       schema:
         type: string
-        example: '"4"'
-    RetryAfter:
-      description: Detik sampai boleh mencoba lagi
+        const: DAARP
+    MawUnitATI:
+      name: x-maw-unit
+      in: header
+      required: true
       schema:
-        type: integer
-        minimum: 1
-    RateLimitLimit:
-      description: Batas request per menit
+        type: string
+        const: ATI
+    MawUnitNKatauTJM:
+      name: x-maw-unit
+      in: header
+      required: true
       schema:
-        type: integer
-    RateLimitRemaining:
-      description: Sisa kuota
+        type: string
+        enum: [NK, TJM]
+    MawUnitAny:
+      name: x-maw-unit
+      in: header
+      required: false
       schema:
-        type: integer
-    RateLimitReset:
-      description: Waktu reset (epoch detik)
+        type: string
+        enum: [NK, TJM, BN, ATI, DAARP]
+      description: Alternatif `x-bn-unit`. Salah satu kanal wajib.
+    MawUnitOptAny:
+      name: x-maw-unit
+      in: header
+      required: false
       schema:
-        type: integer
+        type: string
+        enum: [NK, TJM, BN, ATI, DAARP]
+      description: Wajib bila memakai kanal `x-maw-*`; bersama `x-maw-ts` dan `x-maw-sig`.
+    MawTsOpt:
+      name: x-maw-ts
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+    MawSigOpt:
+      name: x-maw-sig
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[0-9a-f]+$'
+    BnUnitOptAny:
+      name: x-bn-unit
+      in: header
+      required: false
+      schema:
+        type: string
+        enum: [NK, TJM, BN, ATI, DAARP]
+      description: Wajib bila memakai kanal `x-bn-*`; bersama `x-bn-ts` dan `x-bn-sig`.
+    BnTsOpt:
+      name: x-bn-ts
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+    BnSigOpt:
+      name: x-bn-sig
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[0-9a-f]+$'
+    MawTs:
+      name: x-maw-ts
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+    MawSig:
+      name: x-maw-sig
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9a-f]+$'
+      description: hex HMAC-SHA256 dari `${ts}.${rawBody}`.
+    BnUnit:
+      name: x-bn-unit
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [NK, TJM, ATI]
+    BnUnitBN:
+      name: x-bn-unit
+      in: header
+      required: true
+      schema:
+        type: string
+        const: BN
+    BnTs:
+      name: x-bn-ts
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+    BnSig:
+      name: x-bn-sig
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9a-f]+$'
+      description: hex HMAC-SHA256 dari `${ts}.${rawBody}`.
 
   responses:
     BadRequest:
-      description: Parameter tidak valid
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+      description: Permintaan tidak valid
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/Error'
     Unauthorized:
-      description: Token tidak ada atau kadaluarsa
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+      description: Signature, waktu, atau unit tidak sah
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    Forbidden:
-      description: Scope atau unit tidak sesuai
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/Error'
     NotFound:
-      description: Resource tidak ditemukan
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+      description: Record tidak ditemukan
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/Error'
+    MethodNotAllowed:
+      description: Hanya menerima POST
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Conflict:
-      description: Konflik versi atau idempotency key
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+      description: Status tidak mengizinkan aksi
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    CursorExpired:
-      description: Cursor lebih tua dari retensi; Command Center wajib full backfill
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: Body melebihi batas endpoint
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    ValidationError:
-      description: Payload tidak valid
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
+            $ref: '#/components/schemas/Error'
+    TooManyAttempts:
+      description: Terlalu banyak percobaan login
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    RateLimited:
-      description: Kuota habis
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-        Retry-After:
-          $ref: '#/components/headers/RetryAfter'
-        X-RateLimit-Limit:
-          $ref: '#/components/headers/RateLimitLimit'
-        X-RateLimit-Remaining:
-          $ref: '#/components/headers/RateLimitRemaining'
-        X-RateLimit-Reset:
-          $ref: '#/components/headers/RateLimitReset'
+            $ref: '#/components/schemas/Error'
+    NotConfigured:
+      description: Secret integrasi belum diisi
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '#/components/schemas/Problem'
-    InternalError:
-      description: Kesalahan internal unit
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-    Unavailable:
-      description: Unit sedang maintenance atau dependency down
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-        Retry-After:
-          $ref: '#/components/headers/RetryAfter'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/Error'
 
   schemas:
-    UnitCode:
-      type: string
-      enum: [HOLDING, AZETTA, DAARP, NATARA, BANGUN_NUSA, TAJAMA, ATI, HERFEE]
-
-    Timestamp:
-      type: string
-      format: date-time
-      description: ISO 8601 UTC dengan milidetik, contoh 2026-11-23T01:30:00.000Z.
-
-    BusinessDate:
-      type: string
-      format: date
-      description: Tanggal bisnis pada zona Asia/Jakarta, format YYYY-MM-DD.
-
-    EntityType:
-      type: string
-      enum:
-        - project
-        - project_progress
-        - opportunity
-        - request
-        - finance_entry
-        - obligation
-        - intercompany_transaction
-        - payment_request
-        - worker
-        - material_request
-        - design_signal
-        - kpi_actual
-
-    RequestType:
-      type: string
-      enum: [MANPOWER, MATERIAL, SPECIALIST, DESIGN, RND, PAYMENT, GENERAL]
-      description: RND ditampilkan sebagai R&D di UI.
-
-    ObligationType:
-      type: string
-      enum: [HOLDING_LOAN, RUMSY, RUMANI, TRADE_PAYABLE, OTHER]
-
-    RecordBase:
+    Ok:
       type: object
-      required: [id, unit_code, version, created_at, updated_at]
+      required: [ok]
       properties:
-        id:
-          type: string
-          format: uuid
-        unit_code:
-          $ref: '#/components/schemas/UnitCode'
-        external_ref:
-          type: [string, 'null']
-          description: ID di sistem lama, bila ada.
-        version:
-          type: integer
-          minimum: 1
-        created_at:
-          $ref: '#/components/schemas/Timestamp'
-        updated_at:
-          $ref: '#/components/schemas/Timestamp'
-        deleted_at:
-          oneOf:
-            - $ref: '#/components/schemas/Timestamp'
-            - type: 'null'
-
-    Project:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [project_code, name, owner_unit, origin, value, currency, status]
-          properties:
-            project_code:
-              type: string
-              pattern: '^[A-Z0-9][A-Z0-9-]{3,31}$'
-              example: MAW-PRJ-2026-001
-            name:
-              type: string
-              minLength: 1
-            owner_unit:
-              $ref: '#/components/schemas/UnitCode'
-            origin:
-              type: string
-              enum: [EXTERNAL_DIRECT, RUMSY, AZETTA, INTERNAL_MAW, OTHER]
-            location:
-              type: [string, 'null']
-            value:
-              type: integer
-              minimum: 0
-              description: Nilai dalam rupiah penuh.
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            status:
-              type: string
-              enum: [DRAFT, ACTIVE, ON_HOLD, COMPLETED, CANCELLED]
-            start_date:
-              oneOf:
-                - $ref: '#/components/schemas/BusinessDate'
-                - type: 'null'
-            target_end_date:
-              oneOf:
-                - $ref: '#/components/schemas/BusinessDate'
-                - type: 'null'
-
-    ProjectProgress:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [project_id, reported_at, progress_pct, status]
-          properties:
-            project_id:
-              type: string
-              format: uuid
-            reported_at:
-              $ref: '#/components/schemas/Timestamp'
-            progress_pct:
-              type: number
-              minimum: 0
-              maximum: 100
-            milestone:
-              type: [string, 'null']
-            status:
-              type: string
-              enum: [ON_TRACK, AT_RISK, DELAYED, DONE]
-            notes:
-              type: [string, 'null']
-
-    Opportunity:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [source_unit, owner_unit, title, value, currency, confidence, status]
-          properties:
-            source_unit:
-              $ref: '#/components/schemas/UnitCode'
-            owner_unit:
-              $ref: '#/components/schemas/UnitCode'
-            title:
-              type: string
-              minLength: 1
-            description:
-              type: [string, 'null']
-            project_id:
-              type: [string, 'null']
-              format: uuid
-            value:
-              type: integer
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            confidence:
-              type: string
-              enum: [LOW, MEDIUM, HIGH]
-            status:
-              type: string
-              enum: [SIGNAL, IDENTIFIED, QUALIFIED, ESTIMATING, PROPOSAL, NEGOTIATION, WON, LOST]
-            expected_close_date:
-              oneOf:
-                - $ref: '#/components/schemas/BusinessDate'
-                - type: 'null'
-
-    Request:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [from_unit, to_unit, request_type, title, priority, status]
-          properties:
-            from_unit:
-              $ref: '#/components/schemas/UnitCode'
-            to_unit:
-              $ref: '#/components/schemas/UnitCode'
-            request_type:
-              $ref: '#/components/schemas/RequestType'
-            title:
-              type: string
-              minLength: 1
-            description:
-              type: [string, 'null']
-            project_id:
-              type: [string, 'null']
-              format: uuid
-            priority:
-              type: string
-              enum: [LOW, NORMAL, HIGH, CRITICAL]
-            status:
-              type: string
-              enum: [NEW, ACKNOWLEDGED, IN_PROGRESS, BLOCKED, DONE, CANCELLED, REJECTED]
-            due_date:
-              oneOf:
-                - $ref: '#/components/schemas/BusinessDate'
-                - type: 'null'
-            assignee_user_id:
-              type: [string, 'null']
-              format: uuid
-            resolution_note:
-              type: [string, 'null']
-
-    FinanceEntry:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [entry_type, source_type, amount, currency, description, transaction_date]
-          properties:
-            entry_type:
-              type: string
-              enum: [REVENUE, EXPENSE, RECEIVABLE, PAYABLE]
-            source_type:
-              type: string
-              enum: [EXTERNAL, INTERCOMPANY, HOLDING, KSPPS_PROGRAM]
-            amount:
-              type: integer
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            description:
-              type: string
-              minLength: 1
-            transaction_date:
-              $ref: '#/components/schemas/BusinessDate'
-            counterparty:
-              type: [string, 'null']
-            project_id:
-              type: [string, 'null']
-              format: uuid
-            intercompany_id:
-              type: [string, 'null']
-              format: uuid
-
-    Obligation:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required:
-            - obligation_type
-            - counterparty
-            - original_value
-            - paid_value
-            - outstanding_value
-            - monthly_installment
-            - currency
-            - status
-          properties:
-            obligation_type:
-              $ref: '#/components/schemas/ObligationType'
-            counterparty:
-              type: string
-              minLength: 1
-            original_value:
-              type: integer
-              minimum: 0
-            paid_value:
-              type: integer
-              minimum: 0
-            outstanding_value:
-              type: integer
-              minimum: 0
-              description: max(0, original_value - paid_value)
-            monthly_installment:
-              type: integer
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            due_date:
-              oneOf:
-                - $ref: '#/components/schemas/BusinessDate'
-                - type: 'null'
-            status:
-              type: string
-              enum: [OPEN, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED]
-
-    IntercompanyTransaction:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [pair_id, buyer_unit, seller_unit, direction, value, currency, status]
-          properties:
-            pair_id:
-              type: string
-              format: uuid
-              description: ID pasangan yang sama di kedua unit.
-            buyer_unit:
-              $ref: '#/components/schemas/UnitCode'
-            seller_unit:
-              $ref: '#/components/schemas/UnitCode'
-            direction:
-              type: string
-              enum: [IN, OUT]
-              description: IN jika unit ini pembeli; OUT jika unit ini penjual.
-            description:
-              type: [string, 'null']
-            value:
-              type: integer
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            status:
-              type: string
-              enum: [OPEN, CONFIRMED, SETTLED, DISPUTED]
-            project_id:
-              type: [string, 'null']
-              format: uuid
-
-    PaymentRequest:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [amount, currency, description, status, requested_by]
-          properties:
-            amount:
-              type: integer
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            description:
-              type: string
-              minLength: 1
-            status:
-              type: string
-              enum: [PENDING, APPROVED, REJECTED, PAID, CANCELLED]
-            requested_by:
-              type: string
-              format: uuid
-            approved_by:
-              type: [string, 'null']
-              format: uuid
-            approved_at:
-              oneOf:
-                - $ref: '#/components/schemas/Timestamp'
-                - type: 'null'
-            paid_at:
-              oneOf:
-                - $ref: '#/components/schemas/Timestamp'
-                - type: 'null'
-            project_id:
-              type: [string, 'null']
-              format: uuid
-
-    Worker:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [name, primary_skill, skill_level, status]
-          properties:
-            name:
-              type: string
-              minLength: 1
-            primary_skill:
-              type: string
-              minLength: 1
-            skill_level:
-              type: string
-              enum: [BEGINNER, INTERMEDIATE, ADVANCED]
-            status:
-              type: string
-              enum: [AVAILABLE, ASSIGNED, TRAINING, LEAVE, NOT_ACTIVE]
-            assigned_project_id:
-              type: [string, 'null']
-              format: uuid
-            phone:
-              type: [string, 'null']
-              description: PII. Jangan tampilkan di log atau query string.
-
-    MaterialRequest:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [requesting_unit, item, qty, unit, needed_date, status]
-          properties:
-            requesting_unit:
-              $ref: '#/components/schemas/UnitCode'
-            project_id:
-              type: [string, 'null']
-              format: uuid
-            item:
-              type: string
-              minLength: 1
-            qty:
-              type: number
-              exclusiveMinimum: 0
-            unit:
-              type: string
-              description: Satuan, contoh pcs, m2, kg.
-            needed_date:
-              $ref: '#/components/schemas/BusinessDate'
-            status:
-              type: string
-              enum: [REQUESTED, APPROVED, PROCURING, DELIVERED, CANCELLED]
-            notes:
-              type: [string, 'null']
-
-    DesignSignal:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [owner_unit, title, description, status]
-          properties:
-            owner_unit:
-              $ref: '#/components/schemas/UnitCode'
-            project_id:
-              type: [string, 'null']
-              format: uuid
-            title:
-              type: string
-              minLength: 1
-            description:
-              type: string
-            potential_value:
-              type: [integer, 'null']
-              minimum: 0
-            currency:
-              type: string
-              enum: [IDR]
-              default: IDR
-            status:
-              type: string
-              enum: [DRAFT, SENT, QUALIFIED, CONVERTED, DROPPED]
-
-    KpiActual:
-      allOf:
-        - $ref: '#/components/schemas/RecordBase'
-        - type: object
-          required: [period, user_id, kpi_code, actual_value, status]
-          properties:
-            period:
-              $ref: '#/components/schemas/BusinessDate'
-              description: Hari pertama bulan KPI.
-            user_id:
-              type: string
-              format: uuid
-            kpi_code:
-              type: string
-            actual_value:
-              type: number
-            target_value:
-              type: [number, 'null']
-            notes:
-              type: [string, 'null']
-            status:
-              type: string
-              enum: [SUBMITTED, VERIFIED]
-            verified_by:
-              type: [string, 'null']
-              format: uuid
-            verified_at:
-              oneOf:
-                - $ref: '#/components/schemas/Timestamp'
-                - type: 'null'
-
-    ChangeEvent:
-      type: object
-      required: [event_id, entity, entity_id, operation, occurred_at, record]
-      properties:
-        event_id:
-          type: string
-          format: uuid
-        entity:
-          $ref: '#/components/schemas/EntityType'
-        entity_id:
-          type: string
-          format: uuid
-        operation:
-          type: string
-          enum: [upsert, delete]
-        occurred_at:
-          $ref: '#/components/schemas/Timestamp'
-        version:
-          type: integer
-          minimum: 1
-        record:
-          type: object
-          additionalProperties: true
-
-    Health:
-      type: object
-      required: [status, unit_code, api_version, time]
-      properties:
-        status:
-          type: string
-          enum: [ok, degraded, down]
-        unit_code:
-          $ref: '#/components/schemas/UnitCode'
-        api_version:
-          type: string
-          example: '1.0'
-        time:
-          $ref: '#/components/schemas/Timestamp'
-
-    UnitMeta:
-      type: object
-      required: [unit_code, name, api_version, capabilities, timezone, currency]
-      properties:
-        unit_code:
-          $ref: '#/components/schemas/UnitCode'
-        name:
-          type: string
-          example: TAJAMA
-        api_version:
-          type: string
-          example: '1.0'
-        capabilities:
-          type: array
-          items:
-            type: string
-            enum:
-              - projects
-              - project_progress
-              - opportunities
-              - requests
-              - finance_entries
-              - obligations
-              - intercompany_transactions
-              - payment_requests
-              - workers
-              - material_requests
-              - design_signals
-              - kpi_actuals
-              - webhooks
-              - commands
-        timezone:
-          type: string
-          default: Asia/Jakarta
-        currency:
-          type: string
-          enum: [IDR]
-          default: IDR
-        changelog_url:
-          type: string
-          format: uri
-        contact:
-          type: object
-          properties:
-            name:
-              type: string
-            email:
-              type: string
-              format: email
-            phone:
-              type: [string, 'null']
-        deprecated:
+        ok:
           type: boolean
-          default: false
+          const: true
+      additionalProperties: true
 
-    Problem:
+    Error:
       type: object
-      required: [type, title, status, code, request_id]
+      required: [ok, message]
       properties:
-        type:
-          type: string
-          format: uri
-        title:
-          type: string
-        status:
-          type: integer
-        code:
-          type: string
-          enum:
-            - BAD_REQUEST
-            - INVALID_CURSOR
-            - UNAUTHENTICATED
-            - FORBIDDEN
-            - NOT_FOUND
-            - CONFLICT
-            - VERSION_CONFLICT
-            - IDEMPOTENCY_KEY_REUSED
-            - CURSOR_EXPIRED
-            - VALIDATION_ERROR
-            - RATE_LIMITED
-            - INTERNAL
-            - UNAVAILABLE
-        detail:
-          type: string
-        instance:
-          type: string
-        request_id:
-          type: string
-          format: uuid
-        errors:
-          type: array
-          items:
-            $ref: '#/components/schemas/FieldError'
-
-    FieldError:
-      type: object
-      required: [field, code]
-      properties:
-        field:
-          type: string
-        code:
-          type: string
+        ok:
+          type: boolean
+          const: false
         message:
           type: string
+      additionalProperties: true
 
-    RequestCreate:
+    RefOnly:
       type: object
-      required: [from_unit, request_type, title, priority]
+      required: [ref]
       properties:
-        from_unit:
-          $ref: '#/components/schemas/UnitCode'
-        request_type:
-          $ref: '#/components/schemas/RequestType'
-        title:
+        ref:
           type: string
-          minLength: 1
-        description:
-          type: [string, 'null']
-        project_id:
-          type: [string, 'null']
-          format: uuid
-        priority:
-          type: string
-          enum: [LOW, NORMAL, HIGH, CRITICAL]
-        due_date:
-          oneOf:
-            - $ref: '#/components/schemas/BusinessDate'
-            - type: 'null'
+          description: Kunci bisnis `ref` (maksimum 60–80 karakter tergantung domain).
+      additionalProperties: true
 
-    RequestPatch:
+    VerifyLoginRequest:
       type: object
-      required: [status]
+      required: [username, password]
       properties:
+        username:
+          type: string
+          maxLength: 60
+        password:
+          type: string
+      additionalProperties: false
+
+    VerifyLoginResponse:
+      type: object
+      required: [ok, username, name, jabatan]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        username:
+          type: string
+        name:
+          type: string
+        jabatan:
+          type: string
+          description: Nama role unit, mis. `Site Manager`, `Kepala ATI`, `Finance`.
+        unitLain:
+          type: array
+          description: Akses tambahan (khusus TAJAMA untuk HERFEE).
+          items:
+            type: object
+            required: [kode, jabatan]
+            properties:
+              kode:
+                type: string
+                example: HRF
+              jabatan:
+                type: string
+      additionalProperties: true
+
+    LaporanPelatihanRequest:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+          description: ID laporan pelatihan di ATI.
+        catatan:
+          type: string
+          maxLength: 2000
+        oleh:
+          type: string
+          maxLength: 100
+      additionalProperties: false
+
+    TagihanRingkas:
+      type: object
+      properties:
+        nomor:
+          type: string
+        dari:
+          type: string
+          description: Kode unit penagih; ditambahkan MAW saat menggabungkan ringkasan, bukan dikirim unit.
+        unit:
+          type: string
+          description: Kode unit pembayar.
+        judul:
+          type: string
+        ref_lokal:
+          type: string
+        nominal:
+          type: integer
         status:
           type: string
-          enum: [ACKNOWLEDGED, IN_PROGRESS, BLOCKED, DONE, CANCELLED, REJECTED]
-        note:
-          type: [string, 'null']
+          enum: [Ditagihkan, Dibayar, Bukti ditolak, Dibatalkan]
+        tanggal:
+          type: string
+          format: date
+        jatuh_tempo:
+          type: string
+          format: date
+        bayar_tanggal:
+          type: string
+          format: date
+        bayar_nominal:
+          type: integer
+        dicek:
+          type: integer
+          enum: [0, 1]
+      additionalProperties: true
 
-    OpportunityCreate:
+    KasRingkas:
       type: object
-      required: [signal_id, source_unit, title, confidence]
       properties:
-        signal_id:
-          type: string
-          format: uuid
-          description: ID sinyal dari Command Center.
-        source_unit:
-          $ref: '#/components/schemas/UnitCode'
-        title:
-          type: string
-          minLength: 1
-        description:
-          type: [string, 'null']
-        project_id:
-          type: [string, 'null']
-          format: uuid
-        value:
-          type: [integer, 'null']
-          minimum: 0
-        currency:
-          type: string
-          enum: [IDR]
-          default: IDR
-        confidence:
-          type: string
-          enum: [LOW, MEDIUM, HIGH]
-        expected_close_date:
-          oneOf:
-            - $ref: '#/components/schemas/BusinessDate'
-            - type: 'null'
+        kasMasuk:
+          type: integer
+        kasMasukBulan:
+          type: integer
+        kasKeluar:
+          type: integer
+        kasKeluarBulan:
+          type: integer
+        piutangAntarUnit:
+          type: integer
+        utangAntarUnit:
+          type: integer
+        antarDiterima:
+          type: integer
+        antarDiterimaBulan:
+          type: integer
+        antarDibayar:
+          type: integer
+        antarDibayarBulan:
+          type: integer
+      additionalProperties: true
 
-    SingleMeta:
+    Ringkasan:
       type: object
-      required: [request_id, unit_code, api_version, generated_at]
+      required: [ok, unit, generatedAt]
       properties:
-        request_id:
+        ok:
+          type: boolean
+          const: true
+        unit:
           type: string
-          format: uuid
-        unit_code:
-          $ref: '#/components/schemas/UnitCode'
-        api_version:
+          enum: [NK, DAARP, BN, ATI, TJM]
+        generatedAt:
           type: string
-          example: '1.0'
-        generated_at:
-          $ref: '#/components/schemas/Timestamp'
-
-    ListMeta:
-      allOf:
-        - $ref: '#/components/schemas/SingleMeta'
-        - type: object
-          required: [has_more]
-          properties:
-            has_more:
-              type: boolean
-            next_cursor:
-              type: [string, 'null']
-            total:
-              type: integer
-              minimum: 0
-
-    SingleEnvelope:
-      type: object
-      required: [data, meta]
-      properties:
-        data:
-          type: object
-          additionalProperties: true
-        meta:
-          $ref: '#/components/schemas/SingleMeta'
-
-    ListEnvelope:
-      type: object
-      required: [data, meta]
-      properties:
-        data:
+          format: date-time
+        kas:
+          $ref: '#/components/schemas/KasRingkas'
+        tagihanUnit:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagihanRingkas'
+        logTagihan:
           type: array
           items:
             type: object
             additionalProperties: true
-        meta:
-          $ref: '#/components/schemas/ListMeta'
+        totals:
+          type: object
+          description: Khusus NK — ringkasan proyek & keuangan.
+          additionalProperties: true
+        projects:
+          type: array
+          description: Khusus NK — daftar proyek.
+          items:
+            type: object
+            additionalProperties: true
+        penjualanUmum:
+          type: object
+          description: Khusus BN.
+          additionalProperties: true
+        order:
+          type: array
+          description: Khusus BN — agregat order per unit/status.
+          items:
+            type: object
+            additionalProperties: true
+        nilaiDiterimaPerUnit:
+          type: array
+          description: Khusus BN.
+          items:
+            type: object
+            additionalProperties: true
+        tagihanInternal:
+          type: array
+          description: Khusus BN.
+          items:
+            type: object
+            additionalProperties: true
+        stok:
+          type: object
+          description: Khusus BN.
+          additionalProperties: true
+        peluang:
+          type: array
+          description: Khusus TJM.
+          items:
+            type: object
+            additionalProperties: true
+        pekerjaan:
+          type: array
+          description: Khusus TJM.
+          items:
+            type: object
+            additionalProperties: true
+        pekerjaanNatara:
+          type: array
+          description: Khusus TJM.
+          items:
+            type: object
+            additionalProperties: true
+        keuangan:
+          type: object
+          description: Khusus TJM/DAARP.
+          additionalProperties: true
+        herfee:
+          type: object
+          description: Khusus HRF/TJM.
+          additionalProperties: true
+        tukang:
+          type: object
+          description: Khusus ATI.
+          additionalProperties: true
+        permintaan:
+          type: array
+          description: Khusus ATI — agregat status.
+          items:
+            type: object
+            additionalProperties: true
+        masalah:
+          type: array
+          description: Khusus ATI.
+          items:
+            type: object
+            additionalProperties: true
+        pelatihan:
+          type: array
+          description: Khusus ATI.
+          items:
+            type: object
+            additionalProperties: true
+        laporanPelatihan:
+          type: array
+          description: Khusus ATI.
+          items:
+            type: object
+            additionalProperties: true
+        nilaiTugasHarian:
+          type: integer
+          description: Khusus ATI — estimasi nilai jasa tukang yang ditugaskan per hari.
+        proyek:
+          type: array
+          description: Khusus DAARP — agregat status.
+          items:
+            type: object
+            additionalProperties: true
+        serahTerima:
+          type: array
+          description: Khusus DAARP.
+          items:
+            type: object
+            additionalProperties: true
+        proyekTerlambat:
+          type: integer
+          description: Khusus DAARP.
+        daftarProyek:
+          type: array
+          description: Khusus DAARP.
+          items:
+            type: object
+            additionalProperties: true
+        daftarPermintaan:
+          type: array
+          description: Khusus DAARP.
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
 
-    UnitMetaSingle:
-      allOf:
-        - $ref: '#/components/schemas/SingleEnvelope'
-        - type: object
-          properties:
-            data:
-              $ref: '#/components/schemas/UnitMeta'
+    PekerjaanItem:
+      type: object
+      properties:
+        uraian:
+          type: string
+          maxLength: 200
+        volume:
+          type: number
+        satuan:
+          type: string
+          maxLength: 30
+        harga:
+          type: integer
+      additionalProperties: true
 
-    ProjectSingle:
-      allOf:
-        - $ref: '#/components/schemas/SingleEnvelope'
-        - type: object
+    PekerjaanRequest:
+      type: object
+      required: [ref]
+      properties:
+        ref:
+          type: string
+          maxLength: 60
+          description: Nomor SPK di KENDALI; kunci idempotensi.
+        proyek:
+          type: string
+          maxLength: 120
+        lokasi:
+          type: string
+          maxLength: 200
+        pekerjaan:
+          type: string
+          maxLength: 150
+        lingkup:
+          type: string
+          maxLength: 2000
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PekerjaanItem'
+        nilai:
+          type: integer
+          description: Rupiah penuh. Bila kosong, dihitung dari items.
+        spk:
+          type: object
           properties:
-            data:
-              $ref: '#/components/schemas/Project'
+            nomor:
+              type: string
+              maxLength: 100
+            tanggal:
+              type: string
+              format: date
+            mulai:
+              type: string
+              format: date
+            selesai:
+              type: string
+              format: date
+        kontak:
+          type: object
+          properties:
+            nama:
+              type: string
+              maxLength: 80
+            hp:
+              type: string
+              maxLength: 30
+        catatan:
+          type: string
+          maxLength: 1000
+      additionalProperties: true
 
-    ProjectList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/Project'
+    PekerjaanResponse:
+      type: object
+      required: [ok, v, ref, status]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        v:
+          type: integer
+          const: 1
+        ref:
+          type: string
+        status:
+          type: string
+          enum: [masuk, diterima, berjalan, ditolak, siap_inspeksi, selesai, dibatalkan]
+        label:
+          type: string
+        progres:
+          type: number
+          minimum: 0
+          maximum: 100
+        keterangan:
+          type: string
+        nomor_tajama:
+          type: string
+      additionalProperties: true
 
-    ProjectProgressList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
+    KomplainRequest:
+      type: object
+      required: [ref, komplain]
+      properties:
+        ref:
+          type: string
+        komplain:
+          type: object
+          required: [id]
           properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/ProjectProgress'
+            id:
+              type: string
+              maxLength: 40
+            teks:
+              type: string
+              maxLength: 2000
+            tanggal:
+              type: string
+            oleh:
+              type: string
+              maxLength: 80
+            status:
+              type: string
+              enum: [ditutup]
+            catatan:
+              type: string
+              maxLength: 1000
+      additionalProperties: true
 
-    OpportunitySingle:
-      allOf:
-        - $ref: '#/components/schemas/SingleEnvelope'
-        - type: object
-          properties:
-            data:
-              $ref: '#/components/schemas/Opportunity'
+    InspeksiRequest:
+      type: object
+      required: [ref, hasil]
+      properties:
+        ref:
+          type: string
+        hasil:
+          type: string
+          enum: [lulus, tidak_lulus]
+        catatan:
+          type: string
+          maxLength: 1000
+        oleh:
+          type: string
+          maxLength: 80
+        tanggal:
+          type: string
+      additionalProperties: true
 
-    OpportunityList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/Opportunity'
+    GambarRequest:
+      type: object
+      required: [ref, judul]
+      properties:
+        ref:
+          type: string
+          maxLength: 60
+        judul:
+          type: string
+          maxLength: 160
+        proyek:
+          type: string
+          maxLength: 160
+        lokasi:
+          type: string
+          maxLength: 200
+        jenis:
+          type: string
+          maxLength: 60
+          enum:
+            - Gambar kerja / DED
+            - Gambar konsep
+            - Gambar perizinan (PBG)
+            - Gambar detail tambahan
+            - Revisi gambar
+            - As-built
+            - Lainnya
+        uraian:
+          type: string
+          maxLength: 3000
+        tautan:
+          type: string
+          format: uri
+          maxLength: 500
+        tgl_butuh:
+          type: string
+          format: date
+        pemohon:
+          type: string
+          maxLength: 100
+        kontak:
+          type: string
+          maxLength: 60
+      additionalProperties: true
 
-    RequestSingle:
-      allOf:
-        - $ref: '#/components/schemas/SingleEnvelope'
-        - type: object
+    GambarResponse:
+      type: object
+      required: [ok, v, ref, status]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        v:
+          type: integer
+          const: 1
+        versi:
+          type: integer
+          description: Timestamp pembentuk state; penerima mengabaikan kabar dengan versi lebih lama.
+        ref:
+          type: string
+        nomor:
+          type: string
+          description: Nomor permintaan di Ruaka Studio, mis. `PGM-RS-2026-0012`.
+        status:
+          type: string
+          enum: [Masuk, Diproses, Dikirim, Revisi diminta, Selesai, Ditolak, Dibatalkan]
+        keterangan:
+          type: string
+        proyek:
+          type:
+            - object
+            - 'null'
           properties:
-            data:
-              $ref: '#/components/schemas/Request'
+            kode:
+              type: string
+            nama:
+              type: string
+            target:
+              type: string
+              format: date
+            status:
+              type: string
+            progres:
+              type: number
+            tahap:
+              type: string
+          additionalProperties: true
+        serahTerima:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
 
-    RequestList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/Request'
+    GambarUbahRequest:
+      type: object
+      required: [ref]
+      description: Hanya kolom yang dikirim yang diubah.
+      properties:
+        ref:
+          type: string
+        judul:
+          type: string
+          maxLength: 160
+        proyek:
+          type: string
+          maxLength: 160
+        lokasi:
+          type: string
+          maxLength: 200
+        jenis:
+          type: string
+          maxLength: 60
+        uraian:
+          type: string
+          maxLength: 3000
+        tautan:
+          type: string
+          format: uri
+          maxLength: 500
+        tgl_butuh:
+          type: string
+          format: date
+        pemohon:
+          type: string
+          maxLength: 100
+        kontak:
+          type: string
+          maxLength: 60
+      additionalProperties: true
 
-    FinanceEntryList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/FinanceEntry'
+    GambarTanggapanRequest:
+      type: object
+      required: [ref, serahTerima, hasil]
+      properties:
+        ref:
+          type: string
+        serahTerima:
+          type: string
+          description: Nomor serah terima di Ruaka Studio.
+        hasil:
+          type: string
+          enum: [diterima, revisi]
+        catatan:
+          type: string
+          maxLength: 2000
+        oleh:
+          type: string
+          maxLength: 100
+      additionalProperties: true
 
-    ObligationList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/Obligation'
+    KebutuhanTenaga:
+      type: object
+      required: [jumlah]
+      properties:
+        skill:
+          type: string
+          maxLength: 60
+        jenis:
+          type: string
+          enum: [BURUH, HELPER, TUKANG, TUKANG AHLI, KEPALA TUKANG, MANDOR]
+        level_min:
+          type: string
+          enum: [Pemula, Terampil, Mahir, Mandor]
+        jumlah:
+          type: integer
+          minimum: 1
+      additionalProperties: true
 
-    IntercompanyTransactionList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/IntercompanyTransaction'
+    PermintaanTenagaRequest:
+      type: object
+      required: [ref, kebutuhan]
+      properties:
+        ref:
+          type: string
+          maxLength: 60
+        proyek:
+          type: string
+          maxLength: 150
+        lokasi:
+          type: string
+          maxLength: 200
+        paket:
+          type: string
+          maxLength: 200
+        kebutuhan:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/KebutuhanTenaga'
+        mulai:
+          type: string
+          format: date
+        selesai:
+          type: string
+          format: date
+        pemohon:
+          type: string
+          maxLength: 100
+        kontak:
+          type: string
+          maxLength: 60
+        catatan:
+          type: string
+          maxLength: 1000
+      additionalProperties: true
 
-    PaymentRequestList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/PaymentRequest'
+    PermintaanTenagaUbahRequest:
+      type: object
+      required: [ref]
+      description: Hanya kolom yang dikirim yang diubah.
+      properties:
+        ref:
+          type: string
+        proyek:
+          type: string
+          maxLength: 150
+        lokasi:
+          type: string
+          maxLength: 200
+        paket:
+          type: string
+          maxLength: 200
+        kebutuhan:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/KebutuhanTenaga'
+        mulai:
+          type: string
+          format: date
+        selesai:
+          type: string
+          format: date
+        pemohon:
+          type: string
+          maxLength: 100
+        kontak:
+          type: string
+          maxLength: 60
+        catatan:
+          type: string
+          maxLength: 1000
+      additionalProperties: true
 
-    WorkerList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/Worker'
+    PermintaanTenagaResponse:
+      type: object
+      required: [ok, v, ref, status]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        v:
+          type: integer
+          const: 1
+        ref:
+          type: string
+        nomor:
+          type: string
+          description: Nomor permintaan di ATI, mis. `PTK-ATI-2026-0008`.
+        status:
+          type: string
+          enum: [Masuk, Diproses, Terpenuhi sebagian, Terpenuhi, Selesai, Ditolak, Dibatalkan]
+        keterangan:
+          type: string
+        dibutuhkan:
+          type: integer
+        ditugaskan:
+          type: integer
+        tukang:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
 
-    MaterialRequestList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/MaterialRequest'
+    MaterialItem:
+      type: object
+      properties:
+        kode:
+          type: string
+          maxLength: 60
+        nama:
+          type: string
+          maxLength: 200
+        satuan:
+          type: string
+          maxLength: 30
+        qty:
+          type: number
+          exclusiveMinimum: 0
+        harga:
+          type: integer
+          minimum: 0
+          description: Harga satuan yang diminta unit; 0/kosong = ikut katalog.
+        spesifikasi:
+          type: string
+          maxLength: 300
+      additionalProperties: true
 
-    DesignSignalList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
+    OrderRequest:
+      type: object
+      required: [ref, items]
+      properties:
+        ref:
+          type: string
+          maxLength: 80
+          description: Nomor request material di unit; kunci idempotensi.
+        proyek:
+          type: string
+          maxLength: 200
+        alamat_kirim:
+          type: string
+          maxLength: 300
+        tgl_dibutuhkan:
+          type: string
+          format: date
+        pemesan:
+          type: object
           properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/DesignSignal'
+            nama:
+              type: string
+              maxLength: 100
+            kontak:
+              type: string
+              maxLength: 60
+        catatan:
+          type: string
+          maxLength: 1000
+        cara_bayar:
+          type: string
+          enum: [per_order, rekap_bulanan]
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MaterialItem'
+      additionalProperties: true
 
-    KpiActualList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
+    OrderUbahRequest:
+      type: object
+      required: [ref]
+      properties:
+        ref:
+          type: string
+          maxLength: 80
+        proyek:
+          type: string
+          maxLength: 200
+        alamat_kirim:
+          type: string
+          maxLength: 300
+        tgl_dibutuhkan:
+          type: string
+          format: date
+        pemesan:
+          type: object
           properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/KpiActual'
+            nama:
+              type: string
+              maxLength: 100
+            kontak:
+              type: string
+              maxLength: 60
+        catatan:
+          type: string
+          maxLength: 1000
+        cara_bayar:
+          type: string
+          enum: [per_order, rekap_bulanan]
+        items:
+          type: array
+          minItems: 1
+          description: Bila dikirim, daftar barang diganti dan status kembali `masuk`.
+          items:
+            $ref: '#/components/schemas/MaterialItem'
+      additionalProperties: true
 
-    ChangeEventList:
-      allOf:
-        - $ref: '#/components/schemas/ListEnvelope'
-        - type: object
+    OrderItemStatus:
+      type: object
+      properties:
+        item_id:
+          type: integer
+        kode:
+          type: string
+        nama:
+          type: string
+        satuan:
+          type: string
+        harga_satuan:
+          type: integer
+        harga_diminta:
+          type: integer
+        harga_tawar:
+          type: integer
+        spesifikasi:
+          type: string
+        qty_diminta:
+          type: number
+        qty_disanggupi:
+          type: number
+        qty_dikirim:
+          type: number
+        qty_diterima:
+          type: number
+        keterangan:
+          type: string
+      additionalProperties: true
+
+    OrderResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        ulang:
+          type: boolean
+          description: True bila `ref` yang sama dikirim ulang.
+        v:
+          type: integer
+          const: 1
+        ref:
+          type: string
+        nomor:
+          type: string
+        status:
+          type: string
+          enum: [masuk, nego, diterima, sebagian, ditolak, dibatalkan, selesai, ada_selisih]
+        label:
+          type: string
+        keterangan:
+          type: string
+        nilai_diterima:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemStatus'
+        pengiriman:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
+
+    OrderNegoRequest:
+      type: object
+      required: [ref, aksi]
+      properties:
+        ref:
+          type: string
+        aksi:
+          type: string
+          enum: [setuju, tawar, batal]
+        catatan:
+          type: string
+          maxLength: 500
+        oleh:
+          type: string
+          maxLength: 100
+        items:
+          type: array
+          items:
+            type: object
+            required: [item_id, harga]
+            properties:
+              item_id:
+                type: integer
+              harga:
+                type: integer
+                minimum: 0
+      additionalProperties: true
+
+    OrderTerimaRequest:
+      type: object
+      required: [ref, surat_jalan]
+      properties:
+        ref:
+          type: string
+        surat_jalan:
+          type: string
+          maxLength: 80
+        penerima:
+          type: string
+          maxLength: 100
+        catatan:
+          type: string
+          maxLength: 500
+        items:
+          type: array
+          description: Kosong = semua sesuai kiriman.
+          items:
+            type: object
+            required: [item_id, qty_diterima]
+            properties:
+              item_id:
+                type: integer
+              qty_diterima:
+                type: number
+                minimum: 0
+      additionalProperties: true
+
+    KatalogResponse:
+      type: object
+      required: [ok, materials]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        materials:
+          type: array
+          items:
+            type: object
+            required: [kode, nama, satuan, harga_jual, stok]
+            properties:
+              kode:
+                type: string
+              nama:
+                type: string
+              kategori:
+                type: string
+              satuan:
+                type: string
+              harga_jual:
+                type: integer
+              stok:
+                type: number
+            additionalProperties: true
+      additionalProperties: true
+
+    TagihanRequest:
+      type: object
+      required: [aksi, nomor]
+      properties:
+        aksi:
+          type: string
+          enum: [baru, batal, tolak, bayar]
+        nomor:
+          type: string
+          maxLength: 60
+        ref_jenis:
+          type: string
+          maxLength: 30
+          description: Jenis dokumen sumber, mis. `invoice`.
+        ref:
+          type: string
+          maxLength: 80
+        ref_lokal:
+          type: string
+          maxLength: 80
+        judul:
+          type: string
+          maxLength: 200
+        nominal:
+          type: integer
+          minimum: 1
+        keterangan:
+          type: string
+          maxLength: 1000
+        jatuh_tempo:
+          type: string
+          format: date
+        rekening:
+          type: string
+          maxLength: 300
+        alasan:
+          type: string
+          maxLength: 500
+          description: Untuk aksi `batal`/`tolak`.
+        tanggal:
+          type: string
+          format: date
+          description: Untuk aksi `bayar`.
+        rekening_asal:
+          type: string
+          maxLength: 200
+        catatan:
+          type: string
+          maxLength: 500
+        bukti:
+          type: object
+          description: Untuk aksi `bayar`.
           properties:
+            nama:
+              type: string
+              maxLength: 150
+            tipe:
+              type: string
+              enum:
+                - image/jpeg
+                - image/png
+                - image/webp
+                - image/heic
+                - image/heif
+                - application/pdf
+                - application/octet-stream
             data:
-              type: array
-              items:
-                $ref: '#/components/schemas/ChangeEvent'
+              type: string
+              contentEncoding: base64
+              description: Maksimum 1.200.000 byte setelah didekode.
+      additionalProperties: true
+
+    TagihanResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        status:
+          type: string
+          enum: [Ditagihkan, Dibayar, Bukti ditolak, Dibatalkan]
+        ignored:
+          type: boolean
+          description: True bila record tidak ditemukan pada aksi batal/tolak.
+      additionalProperties: true
+
+    TajamaStatusCallback:
+      type: object
+      required: [ref, status]
+      properties:
+        v:
+          type: integer
+          const: 1
+        ref:
+          type: string
+        status:
+          type: string
+          enum: [masuk, diterima, berjalan, ditolak, siap_inspeksi, selesai, dibatalkan]
+        label:
+          type: string
+        progres:
+          type: number
+        keterangan:
+          type: string
+        nomor_tajama:
+          type: string
+        jenis:
+          type: string
+        pesan:
+          type: string
+        update:
+          type: object
+          additionalProperties: true
+        qc_tajama:
+          type: object
+          additionalProperties: true
+        komplain:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+
+    DaarpStatusCallback:
+      type: object
+      required: [ref, status]
+      properties:
+        v:
+          type: integer
+          const: 1
+        versi:
+          type: integer
+          description: Timestamp pembentuk state; kabar dengan versi lebih lama diabaikan.
+        ref:
+          type: string
+        status:
+          type: string
+          enum: [Masuk, Diproses, Dikirim, Revisi diminta, Selesai, Ditolak, Dibatalkan]
+        keterangan:
+          type: string
+        nomor:
+          type: string
+        proyek:
+          type:
+            - object
+            - 'null'
+          properties:
+            kode:
+              type: string
+            nama:
+              type: string
+            target:
+              type: string
+              format: date
+            status:
+              type: string
+            progres:
+              type: number
+            tahap:
+              type: string
+          additionalProperties: true
+        serahTerima:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        jenis:
+          type: string
+        pesan:
+          type: string
+      additionalProperties: true
+
+    AtiStatusCallback:
+      type: object
+      required: [ref, status]
+      properties:
+        v:
+          type: integer
+          const: 1
+        ref:
+          type: string
+        status:
+          type: string
+          enum: [Masuk, Diproses, Terpenuhi sebagian, Terpenuhi, Selesai, Ditolak, Dibatalkan]
+        keterangan:
+          type: string
+        dibutuhkan:
+          type: integer
+        ditugaskan:
+          type: integer
+        tukang:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        jenis:
+          type: string
+        pesan:
+          type: string
+      additionalProperties: true
+
+    AtiTukangSync:
+      type: object
+      required: [tukang]
+      properties:
+        tukang:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
+
+    BangunNusaStatusCallback:
+      type: object
+      required: [v, jenis, ref, status]
+      properties:
+        v:
+          type: integer
+          const: 1
+        jenis:
+          type: string
+          enum:
+            - nego
+            - diterima
+            - sebagian
+            - ditolak
+            - disiapkan
+            - dikirim
+            - sampai
+            - selesai
+            - ada_selisih
+            - dibatalkan
+        pesan:
+          type: string
+        ref:
+          type: string
+        nomor:
+          type: string
+        status:
+          type: string
+          enum: [masuk, nego, diterima, sebagian, ditolak, dibatalkan, selesai, ada_selisih]
+        label:
+          type: string
+        keterangan:
+          type: string
+        nilai_diterima:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemStatus'
+        pengiriman:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true

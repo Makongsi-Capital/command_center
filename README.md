@@ -1,0 +1,313 @@
+# MAW Group Command Center
+
+Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan administrator untuk melihat konsolidasi grup, mengelola identitas/role/posisi/KPI, dan mengorkestrasi workflow lintas unit.
+
+> **Status:** Perencanaan (v1.0). Scaffold kode belum dibuat.
+> Dokumen ini menjelaskan proyek yang akan dibangun, bukan aplikasi yang sudah berjalan.
+
+---
+
+## 1. Apa itu proyek ini
+
+Command Center adalah aplikasi **terpisah** dari aplikasi Business Unit (BU). Ia:
+
+- Menyimpan data tata kelola grup: identitas, role/position, KPI, registry unit, workflow lintas unit, notifikasi, audit, dan cache ringkasan BU.
+- Membaca data operasional dari API BU. **Tidak** menyimpan data operasional sebagai sumber kebenaran.
+- Menetapkan dan menguji **standar API bersama** yang wajib dipatuhi setiap BU.
+- Pada produksi, berjalan sepenuhnya di Docker: frontend SvelteKit, API ElysiaJS, worker, dan PostgreSQL 18 dalam satu network internal. Pada development, app dijalankan dengan Bun di host dan PostgreSQL di Docker.
+
+### Yang bukan bagian dari repositori ini
+
+- Aplikasi KENDALI (Natara), TAJAMA, Bangun Nusa, ATI, Ruaka Studio/DAARP, AZETTA, atau HERFEE.
+- Database operasional unit.
+- Logika proyek, material, tukang, desain, atau keuangan operasional unit.
+- Cloudflare Workers, D1, R2, KV, atau Service Binding.
+
+Kebijakan lengkap ada di [docs/api/new.md](docs/api/new.md).
+
+---
+
+## 2. Arsitektur singkat
+
+```text
+Browser
+   │ HTTPS
+   ▼
+cc-web (SvelteKit + Bun)
+   │ /api/* proxy + SSR
+   ▼
+cc-api (ElysiaJS + Bun) ───> cc-postgres (PostgreSQL 18)
+   │
+   ├── auth, users, roles, positions, KPI
+   ├── integration hub (sync, webhook, reconciliation)
+   ├── reporting (group summary, finance, projects)
+   └── audit & notifications
+   │
+   └──> BU APIs (maw-internal)
+        cc-worker (pg-boss) untuk job async
+```
+
+Aturan utama:
+
+- Hanya `cc-web`/reverse proxy yang publik.
+- `cc-api`, `cc-worker`, dan `cc-postgres` hanya ada di `maw-internal`.
+- Command Center tidak pernah membuka koneksi langsung ke database BU.
+- Integrasi ke BU hanya melalui API dengan OAuth2 client credentials.
+
+---
+
+## 3. Stack
+
+| Lapisan | Teknologi |
+|---|---|
+| Runtime | **Bun** 1.3+ |
+| Bahasa | **TypeScript** 5.9+ |
+| Frontend | **SvelteKit** 2.x + Svelte 5 |
+| Styling | **Tailwind CSS** 4.x |
+| Komponen | **daisyUI** 5.x |
+| Ikon | **Iconify** + `@iconify/svelte` |
+| API | **ElysiaJS** 1.4+ |
+| ORM | **Prisma 7** (`prisma-client` generator + `@prisma/adapter-pg`) |
+| Database | **PostgreSQL 18** (`postgres:18-alpine`) |
+| Queue | **pg-boss** (PostgreSQL-based) |
+| Auth | Sesi HttpOnly + `jose` (JWT/JWKS) + `Bun.password` (Argon2id) |
+| Observability | Pino + Prometheus (`prom-client`) + OpenTelemetry |
+| Testing | `bun test`, Vitest, Playwright, k6 |
+| Container | Docker + Docker Compose |
+
+### Catatan versi
+
+> Versi di tabel adalah target awal; versi final dikunci di `package.json` dan `bun.lock` saat scaffold.
+> Seluruh kode aplikasi (web, API, worker) berjalan di Bun. Alat bantu seperti Playwright, k6, dan Docker berjalan sebagai tooling, bukan bagian runtime aplikasi.
+
+- **Prisma 7** memakai ESM, generator `prisma-client` dengan `output` wajib, serta driver adapter `@prisma/adapter-pg`. Konfigurasi CLI ada di `prisma.config.ts`.
+- **PostgreSQL 18** memakai volume `/var/lib/postgresql`, bukan `/var/lib/postgresql/data`.
+- **SvelteKit** memakai `@sveltejs/adapter-node`; server dijalankan dengan Bun (`bun build/index.js`). Adapter Bun komunitas sudah diarsipkan. Gunakan `bun --bun run dev`/`build` agar CLI Vite berjalan di Bun, bukan Node.
+- **ElysiaJS** dioptimalkan untuk Bun; OpenAPI dihasilkan dari schema TypeBox.
+
+---
+
+## 4. Struktur repositori
+
+```text
+command-center/
+├── apps/
+│   ├── web/          # SvelteKit (UI + SSR)
+│   ├── api/          # ElysiaJS (CC API)
+│   └── worker/       # pg-boss consumer
+├── packages/
+│   ├── db/           # Prisma schema, migrations, seed, client
+│   ├── contracts/    # schema/tipa API bersama
+│   ├── ui/           # komponen Svelte + tema daisyUI
+│   └── config/       # tsconfig, biome, env schema
+├── infra/
+│   ├── compose.dev.yml
+│   ├── compose.prod.yml
+│   ├── reverse-proxy/
+│   └── postgres/
+├── docs/
+│   ├── api/
+│   │   ├── new.md            # kebijakan arsitektur (normatif)
+│   │   ├── old.md            # draf historis
+│   │   └── openapi-business-unit.v1.yaml
+│   ├── planning/              # rencana implementasi (00–12)
+│   ├── client-vision-maw-group-os.md
+│   └── clients_files/        # arsip serah terima klien (baca-saja)
+├── .env.example
+├── bun.lock
+├── package.json
+└── README.md
+```
+
+**Aturan workspace:**
+
+- Satu `bun.lock` di root; tidak ada lockfile per aplikasi.
+- `apps/web` tidak mengimpor Prisma langsung; data diambil lewat `cc-api`.
+- `apps/api` dan `apps/worker` boleh mengimpor `packages/db` dan `packages/contracts`.
+- `packages/contracts` tidak boleh mengimpor kode dari `apps/*`.
+
+---
+
+## 5. Prasyarat
+
+- **Bun** 1.3 atau lebih baru.
+- **Docker** Engine + **Docker Compose v2**.
+- PostgreSQL 18 dijalankan melalui Docker (tidak perlu instalasi lokal). `compose.dev.yml` mem-publish `127.0.0.1:5432` hanya untuk development; produksi tidak mem-publish port database.
+- Port yang direncanakan (port container; hanya `cc-web`/reverse proxy yang diekspos ke host):
+  - `cc-web`: `5173` (dev) / `3000` (produksi)
+  - `cc-api`: `3000` (internal)
+  - `cc-postgres`: `5432` (internal, tidak dipublish)
+  - reverse proxy: `443`
+
+---
+
+## 6. Menjalankan proyek
+
+> Perintah di bawah adalah target setelah scaffold dibuat. Saat ini repositori masih berisi dokumen perencanaan.
+
+```bash
+# 1. Install dependency
+bun install
+
+# 2. Siapkan environment
+cp .env.example .env
+
+# 3. Jalankan PostgreSQL 18 (dan pgAdmin opsional)
+docker compose -f infra/compose.dev.yml up -d
+
+# 4. Generate Prisma Client
+bun run --filter @cc/db db:generate
+
+# 5. Jalankan migrasi
+bun run --filter @cc/db db:migrate
+
+# 6. Seed data awal
+bun run --filter @cc/db db:seed
+
+# 7. Jalankan web + api + worker dengan runtime Bun
+bun --bun run dev
+```
+
+Buka `http://localhost:5173`.
+
+### Perintah utama
+
+| Perintah | Fungsi |
+|---|---|
+| `bun --bun run dev` | Jalankan web, api, dan worker dengan Bun |
+| `bun --bun run build` | Build semua paket dengan Bun |
+| `bun run lint` | Biome check |
+| `bun run typecheck` | TypeScript check |
+| `bun test` | Unit + integration test |
+| `bun run test:e2e` | Playwright E2E |
+| `bun run --filter @cc/db db:generate` | Generate Prisma Client |
+| `bun run --filter @cc/db db:migrate` | Migrasi development |
+| `bun run --filter @cc/db db:deploy` | Migrasi produksi |
+| `bun run --filter @cc/db db:seed` | Seed data |
+| `docker compose -f infra/compose.dev.yml up -d` | PostgreSQL 18 development |
+| `docker compose -f infra/compose.prod.yml up -d` | Stack produksi |
+
+---
+
+## 7. Environment
+
+Salin `.env.example` menjadi `.env` untuk pengembangan. Variabel utama:
+
+```dotenv
+NODE_ENV=development
+PORT=3000
+
+DATABASE_URL=postgresql://cc:secret@localhost:5432/cc
+SHADOW_DATABASE_URL=postgresql://cc:secret@localhost:5432/cc_shadow
+
+AUTH_SECRET=change-me
+SESSION_TTL_HOURS=8
+JWT_ISSUER=http://localhost:3000
+JWT_AUDIENCE=cc-api
+
+ORIGIN=http://localhost:5173
+API_INTERNAL_URL=http://localhost:3000
+
+INTEGRATION_TIMEOUT_MS=10000
+SYNC_INTERVAL_MINUTES=5
+WEBHOOK_SECRET=change-me
+
+LOG_LEVEL=info
+```
+
+**Jangan commit `.env`.** Gunakan Docker secret atau secret manager di produksi.
+
+---
+
+## 8. Dokumen
+
+| Dokumen | Isi |
+|---|---|
+| [docs/api/new.md](docs/api/new.md) | **Kebijakan arsitektur normatif**: Command Center only, PostgreSQL per app, Docker network, tanpa Cloudflare, standar API bersama |
+| [docs/planning/README.md](docs/planning/README.md) | Rencana implementasi lengkap dalam dokumen 00–12: ruang lingkup, arsitektur, stack, modul, data, API, integrasi, UX, keamanan, QA, deployment, roadmap, backlog, risiko |
+| [docs/client-vision-maw-group-os.md](docs/client-vision-maw-group-os.md) | Visi produk klien dan wujudnya di kode referensi |
+| [docs/api/old.md](docs/api/old.md) | Draf standar API lama (historis) |
+| [docs/api/business-unit-api-standard.md](docs/api/business-unit-api-standard.md) | Dokumen kontrak hasil penyelarasan Cloudflare (historis, bukan target) |
+| [docs/api/openapi-business-unit.v1.yaml](docs/api/openapi-business-unit.v1.yaml) | Kontrak OpenAPI (harus ditulis ulang mengikuti `new.md`) |
+| [docs/clients_files/](docs/clients_files/) | Arsip serah terima klien — **baca-saja, jangan diubah** |
+
+---
+
+## 9. Prinsip pengembangan
+
+1. **Command Center hanya tata kelola.** Jangan menambah modul operasional BU.
+2. **Satu record, satu penulis.** Data operasional milik BU.
+3. **Tidak ada akses langsung ke database unit lain.** Integrasi hanya via API.
+4. **Tidak ada Cloudflare.** Runtime target adalah Docker + Bun + PostgreSQL.
+5. **Kontrak dulu, kode kemudian.** Perubahan API dimulai dari OpenAPI dan conformance test.
+6. **Semua aksi sensitif diaudit.**
+7. **Semua service punya healthcheck, log, metrik, dan batas resource.**
+8. **Secret tidak pernah masuk repo.**
+9. **Perubahan breaking wajib `/v2` dan masa deprecation.**
+10. **Backup bukan volume Docker.** Backup harus terpisah dan diuji restore.
+
+---
+
+## 10. Testing
+
+| Jenis | Alat | Cakupan |
+|---|---|---|
+| Unit | `bun test` | Domain rules, KPI, state machine, rekonsiliasi |
+| Integrasi | `bun test` + Testcontainers PostgreSQL 18 | Route, auth, envelope, error |
+| Contract | Spectral + schema test | OpenAPI vs implementasi |
+| E2E | Playwright | Login, dashboard, request, KPI, sync |
+| Beban | k6 | Dashboard, change feed, webhook |
+| Keamanan | Trivy + ZAP baseline | Image, header, auth |
+
+Target minimum: domain coverage 80%, API coverage 70%, semua critical path E2E lulus.
+
+---
+
+## 11. Deployment
+
+- **Development:** `infra/compose.dev.yml` menjalankan PostgreSQL 18; web/api/worker dijalankan dengan `bun --bun run dev` untuk hot reload.
+- **Production:** `infra/compose.prod.yml` dengan image immutable, healthcheck, resource limit, dan restart policy.
+- **Migrasi:** dijalankan sebagai job terpisah sebelum deploy, bukan saat API start.
+- **Backup:** full harian + WAL archiving; retensi 30 hari; uji restore kuartalan.
+- **Observability:** Pino → Loki/ELK, Prometheus, OpenTelemetry, alertmanager.
+- **Rollback:** image tag sebelumnya + rencana migrasi forward-only.
+
+Target awal: RPO ≤ 15 menit, RTO ≤ 4 jam.
+
+---
+
+## 12. Roadmap ringkas
+
+| Fase | Fokus | Estimasi |
+|---|---|---|
+| F0 | Fondasi, Docker, Prisma, CI | 2 minggu |
+| F1 | Identitas, sesi, role, audit | 3 minggu |
+| F2 | Registry unit, admin | 2 minggu |
+| F3 | Integration hub L1 + pilot BU | 4 minggu |
+| F4 | Dashboard, keuangan, proyek | 3 minggu |
+| F5 | KPI, workflow lintas unit, notifikasi | 3 minggu |
+| F6 | L2/L3, hardening, load test | 3 minggu |
+| F7 | Pilot, training, go-live | 2 minggu |
+
+Detail ada di [docs/planning/README.md](docs/planning/README.md).
+
+---
+
+## 13. Keamanan
+
+- Password: Argon2id (`Bun.password`).
+- Sesi: token opaque 256-bit, hash di database, cookie `HttpOnly; Secure; SameSite=Lax`.
+- Otorisasi: permission per aksi + scope unit; default deny.
+- Service-to-service: OAuth2 client credentials, JWT 15 menit.
+- Rate limit: 120 request/menit per client; burst 240.
+- Audit: append-only untuk login, akses, perubahan data, dan integrasi.
+- PII: diminimalkan dan diredaksi dari log.
+- Transport: TLS di reverse proxy; HTTP hanya di `maw-internal`.
+
+Jika menemukan masalah keamanan, jangan buka issue publik. Hubungi pemilik proyek secara langsung.
+
+---
+
+## 14. Lisensi
+
+Belum ditetapkan. Tambahkan `LICENSE` sebelum repositori dibuka ke publik.

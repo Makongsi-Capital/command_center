@@ -1,896 +1,787 @@
-# Standar Integrasi API Business Unit
+# Standar Integrasi Aplikasi Unit MAW Group
 
-**Status:** Draf v1 — untuk disepakati sebelum aplikasi Business Unit dibangun.
-**Konteks:** Command Center MAW Group OS, hasil pemisahan dari envision klien di
-[`../clients_files/app/`](../clients_files/app/).
+**Status:** v2 — diselaraskan dengan paket kode **MAW Group, 2 Desember 2026**
+(`docs/clients_files/MAW-Group-Kode-2026-12-02/MAW-Group-Kode/`).
 **Kontrak mesin:** [`openapi-business-unit.v1.yaml`](./openapi-business-unit.v1.yaml).
+**Sumber niat:** [`../client-vision-maw-group-os.md`](../client-vision-maw-group-os.md).
+
+Dokumen ini menjelaskan **kontrak yang benar-benar berjalan di kode**, bukan usulan topologi.
+Draf v1 (Docker + OAuth2 + `/v1/*` + change feed) tidak pernah diimplementasikan dan sudah
+diganti. Perbedaan penting dicatat di §12 agar tidak ada yang membangun terhadap endpoint fiktif.
+
+> **Jangan mengubah `docs/clients_files/`.** Semua rujukan ke file kode di bawah bersifat
+> baca-saja.
 
 ---
 
-## 1. Jawaban singkat
+## 1. Bentuk sistem yang nyata
 
-**Bisa.** Aplikasi setiap Business Unit (BU) dapat dibangun, dideploy, dan dioperasikan terpisah
-dari Command Center. Command Center kemudian berperan sebagai **group hub**: agregasi, orkestrasi
-lintas unit, dan satu pintu bagi Board serta karyawan.
-
-Namun pemisahan ini hanya aman jika empat hal disepakati lebih dulu:
-
-1. **Ada kontrak API yang versi dan diuji** — bukan integrasi ad-hoc per unit.
-2. **Ada identitas global** — satu `user_id` untuk Command Center dan seluruh BU.
-3. **Ada pemilik data yang jelas** — satu record hanya boleh punya satu penulis.
-4. **Ada mekanisme sinkronisasi dan rekonsiliasi** — karena tidak ada lagi transaksi database
-   lintas unit.
-
-Tanpa empat hal itu, pemisahan akan memindahkan kompleksitas dari satu database ke tujuh
-integrasi yang berbeda-beda.
-
-### Keuntungan
-
-| Keuntungan | Penjelasan |
-|---|---|
-| Otonomi BU | Setiap BU dapat memilih stack, siklus rilis, dan prioritasnya sendiri |
-| Isolasi kegagalan | Aplikasi TAJAMA down tidak mematikan aplikasi Natara |
-| Kepemilikan data | Tim BU menguasai data operasionalnya |
-| Skalabilitas organisasi | Unit baru cukup mengimplementasikan kontrak yang sama |
-| Kejelasan audit | Batas sistem sama dengan batas tanggung jawab |
-
-### Konsekuensi yang harus diterima
-
-| Konsekuensi | Mitigasi |
-|---|---|
-| Tidak ada transaksi ACID lintas unit | Sagas + idempotency + kompensasi |
-| Data eventually consistent | Target freshness eksplisit (≤5–15 menit) + webhook |
-| Tujuh deployment dan tujuh kredensial | Reverse proxy/frontend, template kontrak, conformance test |
-| Identitas dan role bisa terpecah | Central IdP / SSO, klaim unit & role di token |
-| Laporan grup bisa tertinggal | Change feed, rekonsiliasi harian, alert drift |
-| Biaya integrasi berulang | Standar ini + OpenAPI + mock server + test suite |
-
----
-
-## 2. Arsitektur target
-
-**Topologi yang dipilih:** semua API — Command Center maupun seluruh Business Unit — berada dalam
-**satu Docker network terisolasi**. Setiap aplikasi memiliki frontend sendiri yang terekspos ke
-publik; frontend mem-proxy request ke API-nya di dalam network. Tidak ada API yang di-publish
-langsung ke internet.
-
-```text
-Internet
-   │ HTTPS
-   ▼
-┌──────────────────── maw-public ────────────────────┐
-│ reverse proxy / frontend                           │
-│   cc.mawgroup.id      → cc-frontend                │
-│   tajama.mawgroup.id  → tajama-frontend            │
-│   natara.mawgroup.id  → natara-frontend            │
-└────────────────────────┬───────────────────────────┘
-                         │ proxy /api/*
-┌────────────────────────▼──── maw-internal ─────────────────────────┐
-│ cc-api        tajama-api       natara-api       auth-api           │
-│ database      database         database         queue/worker       │
-│                                                                    │
-│ cc-api      ──pull / command──► http://tajama-api:8080/v1          │
-│ tajama-api  ──webhook────────► http://command-center-api:8080/hooks/bu/TAJAMA
-└────────────────────────────────────────────────────────────────────┘
+```
+                     Cloudflare (akun klien)
+ ┌──────────────────────────────────────────────────────────────┐
+│  maw-group (sipatuo)                                         │
+│    D1 sipatuo-db                                             │
+│      │ SSO tiket (browser)          │ POST ringkasan (baca)  │
+│      ▼                              ▼                        │
+│  ┌─────────┐  ┌───────────┐  ┌──────────┐  ┌──────────────┐  │
+│  │ KENDALI │  │ Ruaka     │  │ Bangun   │  │ ATI          │  │
+│  │ (NK)    │  │ (DAARP)   │  │ Nusa(BN) │  │              │  │
+│  └────┬────┘  └─────┬─────┘  └────┬─────┘  └──────┬───────┘  │
+│       │             │             │               │          │
+│       └─────────────┴──── HMAC x-maw-* / x-bn-* ──┘          │
+│                                                              │
+│  tajama-website (TJM + HRF) — D1 + KV                        │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-Aturan topologi:
+- Setiap aplikasi adalah **Worker terpisah dengan D1 sendiri**. Tidak ada database bersama.
+- **Service Binding** dipakai bila Worker berada di akun Cloudflare yang sama
+  (`UNIT_NK`, `UNIT_BN`, `UNIT_ATI`, `UNIT_DAARP`). Bila binding tidak tersedia (mis. TAJAMA di
+  akun lain), pemanggilan jatuh ke HTTPS biasa.
+- **Tidak ada API gateway publik.** Semua endpoint integrasi berada di Worker yang sama dengan
+  website unit.
+- **Tidak ada URL versi** (`/v1`). Versi kontrak ditandai di field `v` pada payload balasan yang
+  memerlukannya.
 
-1. **Hanya frontend dan reverse proxy publik** yang mem-publish port. API dan database memakai
-   `expose`, bukan `ports`.
-2. **Frontend terhubung ke dua network**: `maw-public` untuk user dan `maw-internal` untuk
-   mem-proxy ke API-nya sendiri.
-3. **Frontend hanya mem-proxy path yang diizinkan** ke API-nya sendiri. Jangan menerima target
-   host/path dari user (cegah SSRF).
-4. **Isolasi network bukan autentikasi.** API tetap memakai token service-to-service karena
-   frontend yang dual-homed dapat menjangkau network internal.
-5. **Egress internet** (email, API eksternal) lewat network/proxy egress terpisah; jangan membuka
-   `maw-internal` ke publik.
-6. **TLS** berhenti di reverse proxy publik. HTTP diizinkan di `maw-internal`; mTLS opsional jika
-   ada kebutuhan kepatuhan.
-7. **Trade-off**: satu network lebih sederhana, tetapi blast radius lebih besar. Mitigasi dengan
-   scope token per unit, read-only default, dan rate limit di frontend/proxy.
+### Peta unit
 
-Contoh ringkas Docker Compose:
-
-```yaml
-services:
-  cc-frontend:
-    networks: [maw-public, maw-internal]
-    ports: ["443:443"]
-  cc-api:
-    networks: [maw-internal]
-    expose: ["8080"]
-  tajama-frontend:
-    networks: [maw-public, maw-internal]
-  tajama-api:
-    networks: [maw-internal]
-    expose: ["8080"]
-
-networks:
-  maw-public: {}
-  maw-internal:
-    internal: true
-```
-
-Command Center menyimpan `base_url` internal setiap unit di registry:
-
-```text
-http://tajama-api:8080/v1
-http://natara-api:8080/v1
-```
-
-Penambahan unit = tambah service + entry registry, tanpa perubahan kode.
-
-**Command Center tetap memiliki database sendiri.** Yang dipindahkan adalah data operasional BU,
-bukan seluruh sistem. Database Command Center menyimpan identitas, position, KPI, work item,
-notifikasi, state lintas unit, registry, audit, dan cache data BU. Dengan kata lain: aplikasi BU
-bisa dipisahkan, tetapi **kontrak, identitas, dan tata kelola grup tidak boleh ikut terpisah**.
+| Kode | Nama tampilan | Worker | D1 | Penyimpanan lain |
+|---|---|---|---|---|
+| `GRUP` | MAW Group OS | `maw-group` | `sipatuo-db` | — |
+| `NK` | Natara Konstruksi | `kendali-natara-v2` | `kendali-natara-db-v2` | R2 `kendali-natara-files-v2` |
+| `DAARP` | Ruaka Studio | `daarp` | `daarp-db` | R2 `daarp-berkas` |
+| `BN` | Bangun Nusa | `bangun-nusa` | `bangun-nusa-db` | — |
+| `TJM` | TAJAMA Workspace | `tajama-website` | `tajama-db` | KV `tajama-files` |
+| `ATI` | Akademi Tukang Indonesia | `ati` | `ati-db` | — |
+| `HRF` | HERFEE | menumpang `tajama-website` | `tajama-db` | — |
+| `AZT` | AZETTA | **belum ada** | — | — |
 
 ---
 
-## 3. Pembagian kepemilikan data
+## 2. Tiga kanal integrasi
 
-Prinsip: **satu record, satu penulis** (*single writer*). Command Center tidak mengubah data
-operasional hasil kerja BU; ia hanya mengirim command untuk object lintas unit. BU tetap penulis
-tunggal salinan eksekusinya, dan BU tidak menjadi sumber kebenaran data grup.
-
-| Domain | System of record | Peran Command Center |
-|---|---|---|
-| Unit, registry, konfigurasi integrasi | Command Center | Sumber kebenaran |
-| Identitas user, role, position, KPI template | Command Center | Sumber kebenaran; BU menerima lewat token/referensi |
-| KPI bulanan, work item, notifikasi | Command Center | Sumber kebenaran |
-| Request lintas unit & sinyal opportunity lintas unit | Command Center | Sumber kebenaran alur; BU mengeksekusi |
-| Opportunity pipeline milik unit | BU | Pull, agregasi |
-| Project & progress | BU | Pull, cache, agregasi |
-| Finance entry, obligation, payment request | BU | Pull, agregasi, alert |
-| Intercompany transaction | BU (masing-masing sisi) | Rekonsiliasi pasangan `pair_id` |
-| Worker, material request, design signal | BU | Pull, agregasi |
-| Audit akses API | Command Center + BU | Log terpusat dan log lokal |
-
-### Mengapa request/opportunity lintas unit dimiliki Command Center
-
-Object lintas unit melibatkan dua pihak atau lebih. Jika masing-masing BU menyimpan versi sendiri,
-status akan bercabang. Karena itu:
-
-- Command Center menyimpan **state kanonik**.
-- BU tujuan menerima **command** dan menyimpan salinan eksekusi.
-- BU melaporkan perubahan status kembali lewat webhook.
-- Command Center menjadi satu-satunya tempat yang boleh mengubah status akhir.
-
-Opportunity yang dibuat dan dikelola satu unit tetap milik BU; yang dipusatkan hanya sinyal
-lintas unit sebelum diterima pemiliknya.
-
-Alternatifnya adalah Command Center read-only dan semua aksi dilakukan di aplikasi BU. Itu lebih
-sederhana untuk integrasi, tetapi membuat Board dan My Workspace tidak bisa menjadi satu pintu.
-Keputusan ini perlu dikonfirmasi (lihat §13).
-
-**Batas approval:** Command Center **tidak** menyetujui pembayaran. Approval tetap dilakukan
-Finance BU di aplikasi BU; Command Center hanya membaca status dan menampilkan audit trail.
-
----
-
-## 4. Tingkat kematangan API
-
-Standar ini bertingkat agar BU bisa dibangun bertahap.
-
-| Level | Nama | Isi | Wajib? |
+| Kanal | Pelaku | Tujuan | Autentikasi |
 |---|---|---|---|
-| **L1** | Read API | Endpoint baca, pagination, filter, change feed, error standar | **Ya** |
-| **L2** | Event API | Webhook perubahan data ke Command Center | Disarankan |
-| **L3** | Command API | Endpoint untuk membuat/mengubah object lintas unit | Hanya jika Command Center menjadi inisiator (lihat §13) |
+| **A. SSO** | Browser → unit | Membuktikan identitas pengguna | Tiket HMAC 60 detik, sekali pakai |
+| **B. MAW → unit** | `maw-group` → unit | Verifikasi password, ringkasan baca-saja, tanggapan Direksi | HMAC `x-sipatuo-*` |
+| **C. Unit ↔ unit** | Worker → Worker | Pekerjaan, gambar, tenaga, material, tagihan, kabar status | HMAC `x-maw-*` atau `x-bn-*` |
 
-BU tidak boleh go-live sebelum lulus L1. L2 dan L3 dapat menyusul dengan tanggal yang disepakati.
-Jika Command Center hanya menjadi tempat pelaporan/pusat data, L3 tidak diperlukan.
+Tidak ada OAuth2, JWT, mTLS, atau IdP pusat. Autentikasi integrasi sepenuhnya HMAC per request.
 
 ---
 
-## 5. Standar umum
+## 3. Identitas dan kunci
 
-### 5.1 Transport dan format
+### 3.1 Akun
 
-| Aspek | Ketentuan |
-|---|---|
-| Protokol | HTTPS untuk publik; HTTP diizinkan di `maw-internal`, TLS/mTLS opsional |
-| Format | JSON UTF-8, `Content-Type: application/json` |
-| Penamaan field | `snake_case` |
-| Path | Plural, kebab-case: `/finance-entries`, `/payment-requests` |
-| Versi | Di URL: `/v1`, `/v2` |
-| Ukuran respons | Maksimum 1 MB per halaman |
-| Kompresi | `gzip` bila `Accept-Encoding: gzip` |
+- Akun tinggal di **database unit masing-masing** (`users`, `sessions`, `audit_log`).
+- **Username adalah kunci identitas lintas aplikasi.** Tidak ada `user_id` global.
+- Password di-hash **PBKDF2-SHA256, 100.000 iterasi**, format `pbkdf2$<iterasi>$<salt>$<hash>`.
+- Sesi berupa cookie `HttpOnly; Secure; SameSite=Lax`, umur 7 hari (MAW) atau 14 hari (TAJAMA).
+- MAW **tidak menyimpan password unit**. Login grup memanggil `verify-login` ke unit.
+- Setelah password unit terverifikasi, MAW **membuat akun lokal otomatis** bila belum ada
+  (`prosesLogin` di `sipatuo/src/pages/portal.js`). Ini berbeda dari envision yang memakai
+  approval manual.
 
-Base URL API BU di jaringan internal: `http://{unit}-api:8080/v1` (contoh). Tidak ada URL API
-publik; frontend mem-proxy `/api/*` ke base URL ini.
+### 3.2 Tiket SSO
 
-### 5.2 Autentikasi dan otorisasi
-
-**Rekomendasi: OAuth 2.0 Client Credentials.**
-
-```http
-POST http://auth-api:8080/oauth2/token
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=client_credentials
-&client_id=<command-center-client>
-&client_secret=<secret>
-&scope=bu.read bu.write
-```
-
-| Scope | Hak |
-|---|---|
-| `bu.read` | Semua endpoint L1 |
-| `bu.write` | Endpoint L3 (command) |
-| `bu.webhook` | Registrasi/uji webhook (opsional) |
-
-- Access token JWT berlaku **15 menit**; Command Center melakukan cache dan refresh.
-- BU memvalidasi `iss`, `aud`, `exp`, `scope`, dan `unit_code` di token.
-- Token hanya boleh mengakses unit yang tertera di klaim. Satu kredensial = satu unit.
-- Untuk BU dengan stack sangat sederhana, **API key + HMAC** boleh dipakai sebagai fallback:
-  `X-API-Key` + `X-Signature: sha256=<hmac(timestamp + "." + body)>` + `X-Timestamp`
-  (toleransi ±5 menit, tolak replay). Ini bukan default.
-- Secret disimpan di secret manager, bukan di kode atau repository.
-- Opsional untuk unit berisiko tinggi: **mTLS** dan **IP allowlist** di reverse proxy internal.
-- Secret dirotasi maksimum setiap **90 hari**, dengan masa overlap dua kunci 7 hari.
-
-**Isolasi network bukan autentikasi.** Frontend bersifat dual-homed dan dapat menjangkau API,
-jadi setiap API tetap memvalidasi token/scope. Default akses Command Center adalah read-only
-(`bu.read`); `bu.write` hanya diberikan ke unit yang memang menerima command.
-
-**Identitas user:** Command Center (atau group IdP) menerbitkan token user dengan klaim:
+Format: `<payload>.<signature>`, keduanya **base64url**.
 
 ```json
 {
-  "sub": "b1f0...",
-  "unit_code": "TAJAMA",
-  "role": "admin",
-  "position_code": "TJ_BD",
-  "email": "user@mawgroup.id"
+  "v": 1,
+  "iss": "sipatuo",
+  "aud": "NK",
+  "sub": "budi.sm",
+  "name": "Budi",
+  "iat": 1795000000,
+  "exp": 1795000060,
+  "jti": "32 karakter hex acak"
 }
 ```
 
-BU wajib memakai `sub` sebagai `user_id` global. BU **tidak** membuat user ID sendiri.
+- `signature = HMAC-SHA256(SSO_SECRET_unit, payload)`.
+- Umur tiket **60 detik**. `iat`/`exp` diperiksa dengan toleransi ±30 detik.
+- **Sekali pakai**: unit menyimpan `jti` di `sso_jti` (atau `sso_tiket_terpakai`) dengan
+  `PRIMARY KEY`; `INSERT` yang gagal karena duplikat berarti tiket dipakai ulang dan ditolak.
+- Unit mencari `users.username = sub` (case-insensitive). **Tidak membuat akun otomatis.**
+- Alur: `GET https://<unit>/sso?t=<tiket>` → verifikasi → buat sesi → `303` ke beranda.
+- `HRF` memakai tiket dan kunci `TJM`; tujuan `?ke=herfee` diarahkan ke `/app/#/herfee`.
 
-### 5.3 Header wajib
+### 3.3 Matriks kunci HMAC
 
-| Header | Arah | Keterangan |
-|---|---|---|
-| `Authorization: Bearer <token>` | Request | Wajib |
-| `X-Request-Id` | Request | UUID dari Command Center; wajib untuk POST/PATCH, disarankan untuk GET; BU mengembalikan nilai yang sama |
-| `Accept: application/json` | Request | Wajib |
-| `Idempotency-Key` | Request (POST) | UUID; wajib untuk L3 |
-| `If-Match` | Request (PATCH) | Nilai `version`/ETag untuk optimistic locking |
-| `X-RateLimit-Limit` | Response | Batas request per menit |
-| `X-RateLimit-Remaining` | Response | Sisa kuota |
-| `X-RateLimit-Reset` | Response | Waktu reset (epoch detik) |
-| `Retry-After` | Response 429/503 | Detik sampai boleh retry |
+Nama secret **berbeda di kedua sisi**, tetapi nilainya harus sama.
 
-Jika request GET tidak membawa `X-Request-Id`, BU membuat ID sendiri dan mengembalikannya di
-header `X-Request-Id` serta `meta.request_id`.
-
-### 5.4 Envelope respons
-
-Semua respons sukses data memakai envelope yang konsisten, kecuali `/health`.
-
-**Satu object:**
-
-```json
-{
-  "data": {
-    "id": "0f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-    "unit_code": "TAJAMA",
-    "project_code": "MAW-PRJ-2026-001",
-    "name": "Workshop Fit-Out"
-  },
-  "meta": {
-    "request_id": "3f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-    "unit_code": "TAJAMA",
-    "api_version": "1.0",
-    "generated_at": "2026-11-23T01:30:00.000Z"
-  }
-}
-```
-
-**Daftar:**
-
-```json
-{
-  "data": [],
-  "meta": {
-    "request_id": "3f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-    "unit_code": "TAJAMA",
-    "api_version": "1.0",
-    "generated_at": "2026-11-23T01:30:00.000Z",
-    "has_more": true,
-    "next_cursor": "eyJ1cGRhdGVkX2F0IjoiMjAyNi0xMS0yM1QwMTozMDowMFoiLCJpZCI6Ii4uLiJ9"
-  }
-}
-```
-
-`total` tidak wajib. Jika disediakan, nilainya boleh perkiraan.
-
-### 5.5 Pagination
-
-- `limit`: default **50**, maksimum **200**.
-- `cursor`: string opaque (base64). Jangan diasumsikan bisa dibaca klien.
-- Urutan untuk sinkronisasi: `updated_at ASC, id ASC` (stabil).
-- Urutan untuk daftar UI: `created_at DESC`; jika ada `updated_since`, kembali ke `updated_at ASC`.
-- Cursor tidak valid → `400 INVALID_CURSOR`.
-- Jangan memakai offset untuk dataset besar.
-
-### 5.6 Sinkronisasi inkremental
-
-Dua mekanisme, keduanya wajib di L1:
-
-1. **Per resource** — `GET /v1/projects?updated_since=2026-11-01T00:00:00Z`
-2. **Change feed** — `GET /v1/changes?since=2026-11-01T00:00:00Z&cursor=...`
+| Link | Header unit | Secret di pengirim | Secret di penerima |
+|---|---|---|---|
+| MAW → NK | `x-sipatuo-*` | `SSO_NK` (MAW) | `SSO_SECRET` (KENDALI) |
+| MAW → DAARP | `x-sipatuo-*` | `SSO_DAARP` (MAW) | `SSO_SECRET` (Ruaka) |
+| MAW → BN | `x-sipatuo-*` | `SSO_BN` (MAW) | `SSO_SECRET` (BN) |
+| MAW → ATI | `x-sipatuo-*` | `SSO_ATI` (MAW) | `SSO_SECRET` (ATI) |
+| MAW → TJM | `x-sipatuo-*` | `SSO_TJM` (MAW) | `SSO_SECRET` (TAJAMA) |
+| NK → TJM | `x-maw-*`, `x-maw-unit: NK` | `TAJAMA_KEY` (KENDALI) | `KUNCI_NK` (TAJAMA) |
+| NK → DAARP | `x-maw-*`, `x-maw-unit: NK` | `DAARP_KEY` (KENDALI) | `KUNCI_NK` (Ruaka) |
+| TJM → DAARP | `x-maw-*`, `x-maw-unit: TJM` | `DAARP_KEY` (TAJAMA) | `KUNCI_TJM` (Ruaka) |
+| NK → ATI | `x-maw-*`, `x-maw-unit: NK` | `ATI_KEY` (KENDALI) | `KUNCI_NK` (ATI) |
+| NK ↔ BN | `x-bn-*`, `x-bn-unit` | `BANGUN_NUSA_KEY` (KENDALI) | `KUNCI_NK` (BN) |
+| TJM ↔ BN | `x-bn-*`, `x-bn-unit` | `BANGUN_NUSA_KEY` (TAJAMA) | `KUNCI_TJM` (BN) |
+| ATI ↔ BN | `x-bn-*`, `x-bn-unit` | `BANGUN_NUSA_KEY` (ATI) | `KUNCI_ATI` (BN) |
+| DAARP ↔ TJM (tagihan) | `x-maw-*`, `x-maw-unit` | `KUNCI_TJM` (Ruaka) | `DAARP_KEY` (TAJAMA) |
 
 Aturan:
 
-- `since` dan `updated_since` memakai **waktu server BU**, bukan waktu Command Center.
-- Command Center menyimpan cursor per `(unit_code, stream)`.
-- Lakukan **overlap 5 menit** saat meminta perubahan untuk mengakomodasi clock skew.
-- Deduplikasi berdasarkan `event_id` (change feed) atau `(id, updated_at)` (per resource).
-- Sediakan **full backfill** minimal sekali seminggu, atau saat diminta.
-- Record yang dihapus tetap muncul sebagai tombstone (`deleted_at` diisi), minimal **90 hari**.
-- Jika cursor lebih tua dari retensi, BU mengembalikan `410 CURSOR_EXPIRED`; Command Center wajib
-  melakukan full backfill.
-- Polling yang gagal di-retry dengan exponential backoff + jitter (maksimum 5 kali), menghormati
-  `Retry-After`. Command Center memakai circuit breaker per unit.
+- Tabel di atas ditulis untuk arah **pengirim → penerima**. Untuk arah balik, posisi kedua nama
+  bertukar; nilainya tetap sama.
+- Satu kunci per pasangan unit. **Kebocoran satu kunci tidak membuka unit lain.**
+- Kunci acak minimal 32 karakter, diisi sebagai **Cloudflare Secret**, bukan di repo.
+- Rotasi belum diotomatiskan. Prosedur yang aman: tambahkan kunci baru di kedua sisi dengan
+  nama secret baru, deploy, lalu hapus kunci lama.
+- **Jangan pernah mengirim kunci lewat chat/email.** Ketik langsung di Cloudflare.
 
-### 5.7 Error
+---
 
-Gunakan **RFC 9457 Problem Details** dengan `Content-Type: application/problem+json`.
+## 4. Protokol HTTP
+
+### 4.1 Bentuk umum
+
+| Aspek | Ketentuan aktual |
+|---|---|
+| Metode | **POST** untuk semua endpoint integrasi. `GET /health` dan `GET /sso` pengecualian |
+| Content-Type | `application/json; charset=utf-8` |
+| Format | JSON UTF-8 |
+| Penamaan field | `snake_case` (sebagian warisan KENDALI memakai `camelCase` di dalam payload-nya) |
+| Versi di URL | **Tidak ada** |
+| Envelope | **Tidak ada** `data`/`meta`. Respons sukses `{ "ok": true, ... }`; gagal `{ "ok": false, "message": "..." }` |
+| Tanggal | `YYYY-MM-DD` (WITA untuk tanggal bisnis) |
+| Waktu | ISO 8601 UTC (`generatedAt`, `at`, `created_at`) |
+| Uang | Integer rupiah penuh |
+| Cache | `cache-control: no-store` pada respons API |
+
+### 4.2 Tanda tangan
+
+**MAW → unit (`x-sipatuo-*`):**
+
+```http
+POST /api/sipatuo/ringkasan
+content-type: application/json
+x-sipatuo-ts: 1795000000
+x-sipatuo-sig: <hex HMAC-SHA256(SSO_SECRET, "1795000000." + rawBody)>
+```
+
+**Unit ↔ unit (`x-maw-*` / `x-bn-*`):**
+
+```http
+POST /api/unit/pekerjaan
+content-type: application/json
+x-maw-unit: NK
+x-maw-ts: 1795000000
+x-maw-sig: <hex HMAC-SHA256(kunci_pasangan, "1795000000." + rawBody)>
+```
+
+Aturan:
+
+- Signature dihitung atas **raw body**, bukan objek yang di-serialize ulang.
+- Header `x-bn-*` dan `x-maw-*` **sama-sama diterima** oleh modul tagihan (`x-maw-*` dicek lebih
+  dulu, lalu `x-bn-*`).
+- Jendela waktu: **±60 detik** untuk `x-sipatuo-*`; **±300 detik** untuk `x-maw-*`/`x-bn-*`.
+- Perbandingan signature memakai **constant-time**.
+- Batas body: 4.000 byte untuk `sipatuo/ringkasan` dan `sipatuo/verify-login`; 6.000 byte untuk
+  `sipatuo/laporan-pelatihan`; 100.000 byte untuk endpoint `x-bn-*`; 500.000 byte untuk ATI dan
+  Ruaka; 300.000 byte untuk TAJAMA; 2.000.000 byte untuk sebagian endpoint KENDALI; 2.500.000
+  byte untuk `tagihan-unit` (bukti transfer base64).
+
+### 4.3 Status dan error
+
+| HTTP | Kapan | Body |
+|---|---|---|
+| `200` | Sukses | `{ ok: true, ... }` |
+| `201` | Order material diterima (Bangun Nusa) | `{ ok: true, ... }` |
+| `400` | JSON/field wajib tidak valid | `{ ok: false, message }` |
+| `401` | Signature/waktu salah, unit belum tersambung | `{ ok: false, message }` |
+| `403` | Unit tidak aktif | `{ ok: false, message }` |
+| `404` | `ref`/`nomor` tidak ditemukan | `{ ok: false, message }` |
+| `405` | Bukan POST | `{ ok: false, message }` |
+| `409` | Konflik status (mis. tagihan sudah dikirim, sudah dibayar) | `{ ok: false, message }` |
+| `413` | Body terlalu besar | `{ ok: false, message }` |
+| `429` | Terlalu banyak percobaan login | `{ ok: false, message }` |
+| `503` | Secret belum diisi | `{ ok: false, message }` |
+
+Tidak memakai RFC 9457, `application/problem+json`, atau kode error terstruktur. **Jangan
+mengandalkan field selain `ok` dan `message`.**
+
+### 4.4 Idempotensi
+
+Tidak ada header `Idempotency-Key`. Idempotensi memakai **kunci bisnis**:
+
+- Pekerjaan, gambar, permintaan tenaga: `ref` unik di penerima (TAJAMA: `PRIMARY KEY`;
+  ATI dan Ruaka: `UNIQUE (unit_kode, ref)`).
+- Order material: `UNIQUE (unit_kode, ref_unit)`.
+- Tagihan: `UNIQUE (arah, unit, nomor)`.
+
+Mengirim ulang payload dengan `ref`/`nomor` yang sama mengembalikan state yang sudah ada, bukan
+membuat duplikat. **Penerima tidak membandingkan payload**; payload berbeda dengan `ref` sama akan
+mengubah record (kecuali status terminal).
+
+### 4.5 Retry dan outbox
+
+- Pemanggil menyimpan pesan gagal di `outbox`/`tu_outbox` dan mencoba ulang.
+- **Bangun Nusa → unit**: setiap 15 menit, maksimum 10 kali.
+- **TAJAMA → NK/BN**: `next_at` bertambah `min(240, 5 × percobaan)` menit, maksimum 12 kali.
+- **Tagihan antar unit**: cron/proses `tu_outbox`, maksimum 30 percobaan.
+- **ATI dan Ruaka** tidak punya cron tersisa di akun gratis; outbox diproses saat ada kunjungan
+  (paling sering sekali per menit per instance).
+- Timeout request: 8–20 detik tergantung pemanggil.
+- **At-least-once.** Penerima harus idempoten berdasarkan kunci bisnis.
+
+### 4.6 Freshness
+
+| Data | Metode | Freshness |
+|---|---|---|
+| Ringkasan MAW | `POST /api/sipatuo/ringkasan` | Cache Cloudflare **5 menit**; tombol “Segarkan data” memaksa baca ulang |
+| Kabar status unit | Webhook HMAC | Segera, dengan retry outbox |
+| Tagihan antar unit | HMAC langsung + outbox | Segera; ringkasan ikut pada pembacaan berikutnya |
+
+Tidak ada change feed, cursor, tombstone, atau backfill.
+
+---
+
+## 5. Katalog kontrak
+
+### 5.1 MAW Group OS → unit
+
+#### `POST /api/sipatuo/verify-login`
+
+Dipakai MAW saat pengguna login dengan password unit.
+
+```json
+{ "username": "budi.sm", "password": "..." }
+```
+
+Respons sukses:
 
 ```json
 {
-  "type": "https://errors.mawgroup.id/validation",
-  "title": "Validation failed",
-  "status": 422,
-  "code": "VALIDATION_ERROR",
-  "detail": "Field 'name' wajib diisi.",
-  "instance": "/v1/projects",
-  "request_id": "3f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-  "errors": [
-    { "field": "name", "code": "REQUIRED", "message": "Wajib diisi" }
+  "ok": true,
+  "username": "budi.sm",
+  "name": "Budi",
+  "jabatan": "Site Manager",
+  "unitLain": [{ "kode": "HRF", "jabatan": "Tim HERFEE" }]
+}
+```
+
+- `jabatan` harus cocok dengan daftar role unit agar MAW menyimpan role yang benar.
+- `unitLain` hanya dipakai TAJAMA untuk memberi akses `HRF`.
+- Gagal: `401` `{ ok: false, message }`; terlalu banyak percobaan: `429`.
+
+#### `POST /api/sipatuo/ringkasan`
+
+Baca-saja, agregat. Body: `{ "dari": "maw-group-os" }`.
+
+Kolom umum yang dipakai MAW:
+
+```json
+{
+  "ok": true,
+  "unit": "NK",
+  "generatedAt": "2026-12-02T08:00:00.000Z",
+  "kas": { "kasMasuk": 0, "kasMasukBulan": 0, "kasKeluar": 0, "kasKeluarBulan": 0,
+           "piutangAntarUnit": 0, "utangAntarUnit": 0, "antarDiterima": 0, "antarDibayar": 0 },
+  "tagihanUnit": [ { "nomor": "...", "unit": "NK", "nominal": 0,
+                     "status": "Ditagihkan", "tanggal": "2026-12-01",
+                     "jatuh_tempo": "2026-12-15", "bayar_tanggal": null, "bayar_nominal": null,
+                     "judul": "...", "ref_lokal": "...", "dicek": 0 } ],
+  "logTagihan": [ { "waktu": "...", "aksi": "Membayar", "nomor": "...", "mitra": "BN",
+                    "nominal": 0, "oleh": "...", "ket": "" } ]
+}
+```
+
+Field `dari` (unit penagih) **tidak dikirim unit**; MAW menambahkannya saat menggabungkan
+ringkasan. Field `kas` bernilai `null` bila modul kas belum siap.
+
+Field tambahan per unit:
+
+| Unit | Field |
+|---|---|
+| `NK` | `totals` (projects, active, closed, delayed, contract, activeContract, income, expense, month, incomeMonth, expenseMonth, antarDibayar, antarDibayarBulan, logTagihan, utangAntarUnit, receivable, payable, openQc, openDefects, openIssues, pendingApprovals), `projects[]` |
+| `BN` | `penjualanUmum`, `order[]`, `nilaiDiterimaPerUnit[]`, `tagihanInternal[]`, `stok`, `orderTerbaru[]` |
+| `TJM` | `peluang[]`, `pekerjaan[]`, `pekerjaanNatara[]`, `daftarPekerjaan[]`, `keuangan`, `herfee` |
+| `ATI` | `tukang`, `permintaan[]`, `masalah[]`, `pelatihan[]`, `rataSkorAsesmen6Bulan`, `nilaiTugasHarian`, `daftarPermintaan[]`, `laporanPelatihan[]` |
+| `DAARP` | `proyek[]`, `permintaan[]`, `serahTerima[]`, `proyekTerlambat`, `daftarProyek[]`, `daftarPermintaan[]`, `keuangan` |
+| `HRF` | `herfee` (dari ringkasan TAJAMA): omzet, HPP, pesanan, piutang |
+
+Catatan: **kontrak ini agregat + daftar terbatas (umumnya 40–60 record terbaru) dan tidak stabil
+per field** — MAW memakai nama field yang berbeda antar unit dan melakukan normalisasi sendiri.
+Menambah field aman; menghapus field yang dipakai akan membuat angka MAW kosong.
+
+#### `POST /api/sipatuo/laporan-pelatihan` (hanya ATI)
+
+```json
+{ "id": 12, "catatan": "Tindak lanjuti pelatihan minggu depan.", "oleh": "Direksi" }
+```
+
+Respons: `{ "ok": true }` atau `404` bila laporan tidak ada/belum dikirim.
+
+---
+
+### 5.2 Natara → TAJAMA — SPK pekerjaan
+
+Endpoint penerima: `POST /api/unit/pekerjaan` di `tajama-website`.
+Header: `x-maw-unit: NK`, kunci `TAJAMA_KEY` (NK) = `KUNCI_NK` (TJM).
+
+Permintaan:
+
+```json
+{
+  "ref": "SPK-2026-0001",
+  "proyek": "Kayana Royal Park",
+  "lokasi": "Palopo",
+  "pekerjaan": "Pekerjaan besi lantai 2",
+  "lingkup": "...",
+  "items": [ { "uraian": "Besi D13", "volume": 120, "satuan": "kg", "harga": 15000 } ],
+  "nilai": 1800000,
+  "spk": { "nomor": "001/SPK/NK/XI/2026", "tanggal": "2026-11-20",
+           "mulai": "2026-11-25", "selesai": "2026-12-20" },
+  "kontak": { "nama": "Site Manager A", "hp": "0812..." },
+  "catatan": "..."
+}
+```
+
+Respons:
+
+```json
+{ "ok": true, "v": 1, "ref": "SPK-2026-0001", "status": "masuk",
+  "label": "SPK masuk, menunggu konfirmasi Head BU TAJAMA", "progres": 0, "keterangan": "",
+  "nomor_tajama": "SPK-2026-0007" }
+```
+
+Sub-aksi:
+
+| Path | Isi | Efek |
+|---|---|---|
+| `/status` | `{ ref }` | Kembalikan state terbaru |
+| `/ubah` | payload SPK (sebagian) | Ubah lingkup/nilai/jadwal; status pekerjaan tidak berubah |
+| `/hapus` | `{ ref }` | Hapus pekerjaan yang belum punya tagihan/pembayaran |
+| `/komplain` | `{ ref, komplain: { id, teks, tanggal, oleh } }` | Tambah komplain |
+| `/komplain` | `{ ref, komplain: { id, status: "ditutup", catatan, oleh } }` | Tutup komplain |
+| `/inspeksi` | `{ ref, hasil, catatan, oleh, tanggal }` — `hasil`: `lulus` atau `tidak_lulus` | Catat inspeksi QC Natara |
+| `/batal` | `{ ref, alasan }` | Batalkan pekerjaan |
+
+Status yang dikirim balik ke KENDALI: `masuk`, `diterima`, `berjalan`, `ditolak`,
+`siap_inspeksi`, `selesai`, `dibatalkan`.
+
+---
+
+### 5.3 Natara / TAJAMA → Ruaka Studio — permintaan gambar
+
+Endpoint penerima: `POST /api/unit/gambar` di `daarp-website`.
+Header: `x-maw-unit: NK` atau `TJM`.
+
+| Pengirim | Kunci di pengirim | Kunci di Ruaka |
+|---|---|---|
+| NK | `DAARP_KEY` | `KUNCI_NK` |
+| TJM | `DAARP_KEY` | `KUNCI_TJM` |
+
+Permintaan:
+
+```json
+{
+  "ref": "DR-2026-0004",
+  "judul": "Detail kolom praktis",
+  "proyek": "Kayana Royal Park",
+  "lokasi": "Palopo",
+  "jenis": "Gambar detail tambahan",
+  "uraian": "...",
+  "tautan": "https://...",
+  "tgl_butuh": "2026-12-05",
+  "pemohon": "Site Manager A",
+  "kontak": "0812..."
+}
+```
+
+Respons:
+
+```json
+{ "ok": true, "v": 1, "versi": 1795000000000, "ref": "DR-2026-0004",
+  "nomor": "PGM-RS-2026-0012", "status": "Masuk", "keterangan": "",
+  "proyek": { "kode": "RS-2026-001", "nama": "Kayana Royal Park", "target": "2026-12-20",
+              "status": "Aktif", "progres": 0, "tahap": "Brief & survei" },
+  "serahTerima": [] }
+```
+
+Catatan: field `proyek` dan `serahTerima` memakai **camelCase**, bukan `snake_case`. `versi`
+adalah timestamp yang dipakai penerima untuk mengabaikan kabar lama.
+
+Sub-aksi: `/status`, `/ubah`, `/hapus`, `/batal`, `/tanggapan`.
+
+`/tanggapan` dipakai pengirim untuk menanggapi serah terima:
+
+```json
+{ "ref": "DR-2026-0004", "serahTerima": "ST-RS-2026-0003",
+  "hasil": "diterima" | "revisi", "catatan": "...", "oleh": "Site Manager A" }
+```
+
+Status permintaan: `Masuk`, `Diproses`, `Dikirim`, `Revisi diminta`, `Selesai`, `Ditolak`,
+`Dibatalkan`. Status serah terima: `Draft`, `Dikirim`, `Diterima`, `Revisi diminta`.
+
+---
+
+### 5.4 Natara → ATI — permintaan tenaga
+
+Endpoint penerima: `POST /api/unit/permintaan` di `ati-website`.
+Header: `x-maw-unit: NK`, kunci `ATI_KEY` (NK) = `KUNCI_NK` (ATI).
+
+Permintaan:
+
+```json
+{
+  "ref": "ATI-2026-0011",
+  "proyek": "Kayana Royal Park",
+  "lokasi": "Palopo",
+  "paket": "Plester & aci",
+  "kebutuhan": [ { "skill": "Pasangan Batu & Plester", "jenis": "TUKANG",
+                   "level_min": "Pemula", "jumlah": 3 } ],
+  "mulai": "2026-12-01",
+  "selesai": "2026-12-10",
+  "pemohon": "Site Manager A",
+  "kontak": "0812...",
+  "catatan": "..."
+}
+```
+
+Respons:
+
+```json
+{ "ok": true, "v": 1, "ref": "ATI-2026-0011", "nomor": "PTK-ATI-2026-0008",
+  "status": "Masuk", "keterangan": "", "dibutuhkan": 3, "ditugaskan": 0,
+  "tukang": [] }
+```
+
+`tukang[]` berisi profil tukang yang ditugaskan (nama, ATI ID, level, skill, status tugas).
+
+Sub-aksi: `/status`, `/ubah`, `/hapus`, `/selesai`, `/batal`.
+
+Status: `Masuk`, `Diproses`, `Terpenuhi sebagian`, `Terpenuhi`, `Selesai`, `Ditolak`,
+`Dibatalkan`.
+
+---
+
+### 5.5 Unit → Bangun Nusa — material
+
+Endpoint penerima di `bangun-nusa`: `/api/unit/katalog`, `/api/unit/order`,
+`/api/unit/order/status`, `/api/unit/order/nego`, `/api/unit/order/batal`,
+`/api/unit/order/terima`, `/api/unit/order/ubah`, `/api/unit/order/hapus`.
+Header: `x-bn-unit: NK|TJM|ATI`, `x-bn-ts`, `x-bn-sig`.
+
+Order:
+
+```json
+{
+  "ref": "PR-MAT-2026-0012",
+  "proyek": "Kayana Royal Park",
+  "alamat_kirim": "Jl. ... Palopo",
+  "tgl_dibutuhkan": "2026-11-25",
+  "pemesan": { "nama": "Site Manager A", "kontak": "0812..." },
+  "catatan": "Antar pagi",
+  "cara_bayar": "per_order",
+  "items": [
+    { "kode": "SMN-50", "qty": 120, "harga": 60000, "spesifikasi": "Tonasa PCC" },
+    { "nama": "Cat tembok putih", "satuan": "pail", "qty": 5 }
   ]
 }
 ```
 
-| HTTP | `code` | Kapan |
+Respons `201` berisi status order. `ref` yang sama dikirim ulang → `ulang: true`, tidak dobel.
+
+Status order: `masuk` → (`nego` ⇄ `masuk`) → `diterima` / `sebagian` / `ditolak` / `dibatalkan`
+→ `selesai` / `ada_selisih`.
+Status pengiriman: `disiapkan` → `dikirim` → `sampai` → `diterima`.
+
+Detail lengkap ada di
+[`bangun-nusa/docs/API-UNIT.md`](../clients_files/MAW-Group-Kode-2026-12-02/MAW-Group-Kode/bangun-nusa/docs/API-UNIT.md)
+(baca-saja). Ringkasnya:
+
+| Aksi | Body | Catatan |
 |---|---|---|
-| 400 | `BAD_REQUEST`, `INVALID_CURSOR` | Parameter tidak valid |
-| 401 | `UNAUTHENTICATED` | Token tidak ada/kadaluarsa |
-| 403 | `FORBIDDEN` | Scope/unit tidak sesuai |
-| 404 | `NOT_FOUND` | Resource tidak ada |
-| 409 | `CONFLICT`, `VERSION_CONFLICT`, `IDEMPOTENCY_KEY_REUSED` | Konflik konkurensi/idempotensi |
-| 410 | `CURSOR_EXPIRED` | Cursor lebih tua dari retensi; lakukan full backfill |
-| 422 | `VALIDATION_ERROR` | Payload tidak valid |
-| 429 | `RATE_LIMITED` | Kuota habis |
-| 500 | `INTERNAL` | Kesalahan BU |
-| 503 | `UNAVAILABLE` | Maintenance/dependency down |
-
-Jangan mengembalikan stack trace, SQL, atau PII di error.
-
-### 5.8 Idempotency dan konkurensi
-
-- Setiap `POST` wajib menyertakan `Idempotency-Key` (UUID).
-- BU menyimpan key + respons selama **24 jam**.
-- Replay dengan key dan payload sama → respons awal + header `Idempotent-Replay: true`.
-- Key sama dengan payload berbeda → `409 IDEMPOTENCY_KEY_REUSED`.
-- Setiap record memiliki `version` (integer, mulai 1). Naik setiap update.
-- `PATCH` wajib menyertakan `If-Match: "<version>"`; mismatch → `409 VERSION_CONFLICT`.
-- `GET` mengembalikan `ETag: "<version>"`.
-
-### 5.9 Waktu, uang, dan ID
-
-| Tipe | Ketentuan |
-|---|---|
-| Timestamp | ISO 8601 UTC dengan milidetik, akhiran `Z` — `2026-11-23T01:30:00.000Z` |
-| Tanggal bisnis | `YYYY-MM-DD`, diinterpretasikan pada zona `Asia/Jakarta` |
-| Uang | Integer dalam satuan terkecil mata uang; untuk IDR = rupiah penuh (tanpa desimal) |
-| Mata uang | ISO 4217; saat ini `IDR` |
-| Persentase | Number `0..100`, maksimum 2 desimal |
-| ID record | UUID v4, immutable |
-| Kunci bisnis | `project_code` unik per grup, contoh `MAW-PRJ-2026-001` |
-| Identitas global | `(unit_code, resource, id)`; `external_ref` opsional untuk sistem lama |
-
-Jangan memakai float untuk uang. Jangan memakai waktu lokal tanpa offset.
-
-### 5.10 Versi dan deprecation
-
-- Major version di URL (`/v1`). Perubahan aditif (field baru opsional, enum baru) diizinkan dalam
-  versi yang sama; klien wajib mengabaikan field yang tidak dikenal.
-- Perubahan breaking → `/v2`.
-- Versi lama didukung minimal **6 bulan** setelah `/v2` tersedia.
-- Header `Deprecation` dan `Sunset` wajib dikirim pada endpoint yang akan dihentikan.
-- Setiap BU menyediakan `GET /v1/meta` berisi `api_version`, `changelog_url`, dan `capabilities`.
+| `katalog` | `{}` | `{ ok, materials:[...] }` |
+| `order` | payload di atas | `201`; idempoten per `ref` |
+| `status` | `{ ref }` | Status terbaru |
+| `nego` | `{ ref, aksi, catatan, oleh, items? }` — `aksi`: `setuju`, `tawar`, atau `batal` | Hanya saat status `nego` |
+| `batal` | `{ ref, alasan }` | `409` bila sudah ada pengiriman |
+| `terima` | `{ ref, surat_jalan, penerima, catatan, items? }` | Tanpa `items` = semua sesuai kiriman |
+| `ubah` | payload order (sebagian) | Daftar barang tidak bisa diganti setelah barang disiapkan/dikirim (`409`) |
+| `hapus` | `{ ref }` | Kapan saja; `409` bila tagihan internalnya sudah dibayar |
 
 ---
 
-## 6. Katalog endpoint (Level 1)
+### 5.6 Tagihan antar unit
 
-Semua endpoint di bawah ini wajib ada di setiap BU. `{id}` adalah UUID record. Unit yang tidak
-memiliki domain terkait tetap menyediakan endpoint dan mengembalikan data kosong, kecuali
-`/kpi-actuals` yang bersifat opsional.
+Modul bersama `_bersama/tema/tagihan-unit.js` disalin ke **BN, ATI, DAARP**, dan versi sendiri di
+**TAJAMA** dan **KENDALI**. Semua memakai endpoint `POST /api/tagihan-unit` dan menerima
+`x-maw-*` maupun `x-bn-*`.
 
-| Method | Path | Kegunaan | Filter penting |
+Aksi:
+
+| Aksi | Arah | Body | Efek |
 |---|---|---|---|
-| `GET` | `/health` | Liveness/readiness, tanpa auth | — |
-| `GET` | `/meta` | Profil unit, versi API, kapabilitas | — |
-| `GET` | `/changes` | Change feed untuk sinkronisasi | `since` (wajib), `cursor`, `limit` |
-| `GET` | `/projects` | Daftar project | `status`, `origin`, `updated_since`, `updated_before` |
-| `GET` | `/projects/{id}` | Detail project | — |
-| `GET` | `/project-progress` | Progress per project/periode | `project_id`, `updated_since`, `period_from`, `period_to` |
-| `GET` | `/opportunities` | Opportunity milik unit | `status`, `confidence`, `updated_since` |
-| `GET` | `/requests` | Request yang melibatkan unit | `status`, `request_type`, `direction`, `updated_since` |
-| `GET` | `/finance-entries` | Entri keuangan | `entry_type`, `source_type`, `date_from`, `date_to`, `updated_since` |
-| `GET` | `/obligations` | Kewajiban unit | `obligation_type`, `status`, `updated_since` |
-| `GET` | `/intercompany-transactions` | Transaksi antarunit | `status`, `direction`, `counterparty_unit`, `updated_since` |
-| `GET` | `/payment-requests` | Permintaan pembayaran | `status`, `date_from`, `date_to`, `updated_since` |
-| `GET` | `/workers` | Database tenaga kerja | `status`, `skill`, `updated_since` |
-| `GET` | `/material-requests` | Kebutuhan material | `status`, `project_id`, `updated_since` |
-| `GET` | `/design-signals` | Sinyal desain | `status`, `owner_unit`, `updated_since` |
-| `GET` | `/kpi-actuals` | Actual KPI (opsional) | `period`, `user_id`, `updated_since` |
+| `baru` | penyedia → pemesan | `{ aksi, nomor, ref_jenis, ref, judul, nominal, keterangan, jatuh_tempo, rekening }` | Membuat tagihan masuk berstatus `Ditagihkan` |
+| `batal` | penyedia → pemesan | `{ aksi, nomor, alasan }` | Membatalkan tagihan; menghapus kas bila sudah ada |
+| `tolak` | penyedia → pemesan | `{ aksi, nomor, alasan }` | Menolak bukti; kas dibalik |
+| `bayar` | pemesan → penyedia | `{ aksi, nomor, tanggal, nominal, rekening_asal, catatan, bukti:{ nama, tipe, data } }` | Mencatat kas masuk di penyedia; status `Dibayar` |
 
-Catatan:
-
-- Setiap daftar resource mendukung `limit`, `cursor`, dan `updated_since`; `/changes` memakai
-  `since` sebagai gantinya.
-- `direction` pada request/intercompany: `IN` (unit sebagai penerima/pembeli) atau `OUT`
-  (unit sebagai pengirim/penjual). Ini menghindari kebingungan pihak mana yang dimaksud.
-- Endpoint yang tidak relevan untuk suatu unit tetap harus ada dan mengembalikan
-  `{"data":[],"meta":{...}}`, kecuali disepakati lain di `/meta.capabilities`.
-- `GET /health` tidak memerlukan autentikasi dan tidak boleh membocorkan detail internal.
-
-### Contoh: change feed
-
-```http
-GET /v1/changes?since=2026-11-23T00:00:00Z&limit=200
-Authorization: Bearer <token>
-X-Request-Id: 3f1c2d3e-4a5b-4c6d-8e7f-901234567890
-```
-
-```json
-{
-  "data": [
-    {
-      "event_id": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
-      "entity": "project",
-      "entity_id": "0f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-      "operation": "upsert",
-      "occurred_at": "2026-11-23T01:29:58.412Z",
-      "record": {
-        "id": "0f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-        "unit_code": "TAJAMA",
-        "project_code": "MAW-PRJ-2026-001",
-        "name": "Workshop Fit-Out",
-        "status": "ACTIVE",
-        "version": 4,
-        "updated_at": "2026-11-23T01:29:58.412Z"
-      }
-    }
-  ],
-  "meta": {
-    "request_id": "3f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-    "unit_code": "TAJAMA",
-    "api_version": "1.0",
-    "generated_at": "2026-11-23T01:30:00.000Z",
-    "has_more": false,
-    "next_cursor": null
-  }
-}
-```
-
-`entity` yang diizinkan: `project`, `project_progress`, `opportunity`, `request`,
-`finance_entry`, `obligation`, `intercompany_transaction`, `payment_request`, `worker`,
-`material_request`, `design_signal`, `kpi_actual`.
-
----
-
-## 7. Field wajib per resource
-
-Skema lengkap ada di [OpenAPI](./openapi-business-unit.v1.yaml). Ringkasan field wajib:
-
-| Resource | Field wajib | Enum penting |
-|---|---|---|
-| `project` | `id`, `unit_code`, `project_code`, `name`, `owner_unit`, `origin`, `value`, `currency`, `status`, `created_at`, `updated_at`, `version` | `origin`: `EXTERNAL_DIRECT`, `RUMSY`, `AZETTA`, `INTERNAL_MAW`, `OTHER`; `status`: `DRAFT`, `ACTIVE`, `ON_HOLD`, `COMPLETED`, `CANCELLED` |
-| `project_progress` | `id`, `unit_code`, `project_id`, `reported_at`, `progress_pct`, `status`, `created_at`, `updated_at`, `version` | `progress_pct` 0–100 |
-| `opportunity` | `id`, `unit_code`, `source_unit`, `owner_unit`, `title`, `value`, `currency`, `confidence`, `status`, `created_at`, `updated_at`, `version` | `confidence`: `LOW`, `MEDIUM`, `HIGH`; `status`: `SIGNAL`, `IDENTIFIED`, `QUALIFIED`, `ESTIMATING`, `PROPOSAL`, `NEGOTIATION`, `WON`, `LOST` |
-| `request` | `id`, `unit_code`, `from_unit`, `to_unit`, `request_type`, `title`, `priority`, `status`, `created_at`, `updated_at`, `version` | `request_type`: `MANPOWER`, `MATERIAL`, `SPECIALIST`, `DESIGN`, `RND`, `PAYMENT`, `GENERAL`; `status`: `NEW`, `ACKNOWLEDGED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `CANCELLED`, `REJECTED` |
-| `finance_entry` | `id`, `unit_code`, `entry_type`, `source_type`, `amount`, `currency`, `description`, `transaction_date`, `created_at`, `updated_at`, `version` | `entry_type`: `REVENUE`, `EXPENSE`, `RECEIVABLE`, `PAYABLE`; `source_type`: `EXTERNAL`, `INTERCOMPANY`, `HOLDING`, `KSPPS_PROGRAM` |
-| `obligation` | `id`, `unit_code`, `obligation_type`, `counterparty`, `original_value`, `paid_value`, `outstanding_value`, `monthly_installment`, `currency`, `status`, `created_at`, `updated_at`, `version` | `obligation_type`: `HOLDING_LOAN`, `RUMSY`, `RUMANI`, `TRADE_PAYABLE`, `OTHER` |
-| `intercompany_transaction` | `id`, `unit_code`, `pair_id`, `buyer_unit`, `seller_unit`, `direction`, `value`, `currency`, `status`, `created_at`, `updated_at`, `version` | `status`: `OPEN`, `CONFIRMED`, `SETTLED`, `DISPUTED`; `direction`: `IN`, `OUT` |
-| `payment_request` | `id`, `unit_code`, `amount`, `currency`, `description`, `status`, `requested_by`, `created_at`, `updated_at`, `version` | `status`: `PENDING`, `APPROVED`, `REJECTED`, `PAID`, `CANCELLED` |
-| `worker` | `id`, `unit_code`, `name`, `primary_skill`, `skill_level`, `status`, `created_at`, `updated_at`, `version` | `skill_level`: `BEGINNER`, `INTERMEDIATE`, `ADVANCED`; `status`: `AVAILABLE`, `ASSIGNED`, `TRAINING`, `LEAVE`, `NOT_ACTIVE` |
-| `material_request` | `id`, `unit_code`, `requesting_unit`, `item`, `qty`, `unit`, `needed_date`, `status`, `created_at`, `updated_at`, `version` | `status`: `REQUESTED`, `APPROVED`, `PROCURING`, `DELIVERED`, `CANCELLED` |
-| `design_signal` | `id`, `unit_code`, `owner_unit`, `title`, `description`, `status`, `created_at`, `updated_at`, `version` | `status`: `DRAFT`, `SENT`, `QUALIFIED`, `CONVERTED`, `DROPPED` |
-| `kpi_actual` | `id`, `unit_code`, `period`, `user_id`, `kpi_code`, `actual_value`, `status`, `created_at`, `updated_at`, `version` | `status`: `SUBMITTED`, `VERIFIED` |
-
-Aturan tambahan:
-
-- `unit_code` harus sama dengan unit pemilik API. BU tidak boleh menyajikan data unit lain.
-- `owner_unit` pada `project` normalnya sama dengan `unit_code`. Jika berbeda, project tersebut
-  harus merupakan project lintas unit yang disepakati.
-- `outstanding_value` dihitung BU: `max(0, original_value - paid_value)`.
-- `project_code` harus unik dan tidak berubah setelah dibuat.
-- Field PII (`name`, `email`, `phone`) harus ditandai di OpenAPI dan tidak boleh masuk query
-  string atau log.
-
----
-
-## 8. Level 2 — Webhook
-
-Webhook membuat dashboard mendekati realtime tanpa polling agresif.
-
-### 8.1 Kontrak
-
-**Endpoint Command Center (disediakan oleh Command Center, dipanggil oleh BU):**
-
-```http
-POST http://command-center-api:8080/hooks/bu/{unit_code}
-Content-Type: application/json
-X-MAW-Event: record.upserted
-X-MAW-Event-Id: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
-X-MAW-Delivery: 3f1c2d3e-4a5b-4c6d-8e7f-901234567890
-X-MAW-Timestamp: 1763861400
-X-MAW-Signature: t=1763861400,v1=5f2c...
-```
-
-Body:
-
-```json
-{
-  "event_id": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
-  "event": "record.upserted",
-  "unit_code": "TAJAMA",
-  "occurred_at": "2026-11-23T01:29:58.412Z",
-  "entity": "project",
-  "entity_id": "0f1c2d3e-4a5b-4c6d-8e7f-901234567890",
-  "version": 4,
-  "record": { "...": "..." }
-}
-```
-
-`event` hanya dua: `record.upserted` dan `record.deleted`. Jenis entity ada di field `entity`.
-
-### 8.2 Aturan pengiriman
-
-| Aspek | Ketentuan |
-|---|---|
-| Signature | `HMAC-SHA256(secret, timestamp + "." + raw_body)`, hex |
-| Replay window | ±5 menit dari `X-MAW-Timestamp` |
-| Respons sukses | HTTP `202` dalam ≤5 detik; body diabaikan |
-| Retry | 1m, 5m, 15m, 1h, 6h, 24h; berhenti pada 2xx |
-| Setelah 24 jam | Masuk dead-letter; BU wajib memberi tahu Command Center |
-| Semantik | At-least-once; Command Center deduplikasi dengan `event_id` selama 7 hari |
-| Urutan | Tidak dijamin; Command Center mengabaikan `version` yang lebih lama |
-| Rotasi secret | Dual secret dengan overlap 7 hari |
-
-### 8.3 Fallback
-
-Jika webhook gagal atau belum tersedia (L2 belum selesai), Command Center tetap melakukan
-polling `/changes` setiap **5 menit**. Webhook tidak menggantikan change feed; keduanya harus
-konsisten.
-
----
-
-## 9. Level 3 — Command endpoint
-
-Diperlukan hanya jika Command Center menjadi inisiator aksi lintas unit (model B/C di §13).
-Jika Command Center hanya pelaporan/pusat data, L3 tidak diperlukan dan aksi lintas unit
-dilakukan langsung antar-frontend/API BU.
-
-| Method | Path | Kegunaan |
-|---|---|---|
-| `POST` | `/requests` | Mengirim request lintas unit ke BU tujuan |
-| `PATCH` | `/requests/{id}` | Memperbarui status eksekusi request |
-| `POST` | `/opportunities` | Mengirim sinyal opportunity ke BU pemilik |
+Status tagihan: `Ditagihkan`, `Dibayar`, `Bukti ditolak`, `Dibatalkan`.
 
 Aturan:
 
-- Wajib `Idempotency-Key` dan scope `bu.write`.
-- `POST` mengembalikan `201` dengan object hasil; replay mengembalikan hasil yang sama.
-- `PATCH` wajib `If-Match`; status hanya boleh bergerak maju sesuai state machine.
-- BU tidak boleh mengubah `from_unit`, `source_unit`, atau `owner_unit`.
-- Command Center tetap pemilik state kanonik; BU menyimpan salinan eksekusi dan melaporkan
-  perubahan lewat webhook.
-
-State machine request:
-
-| Dari | Ke | Oleh |
-|---|---|---|
-| `NEW` | `ACKNOWLEDGED` | BU tujuan |
-| `ACKNOWLEDGED` | `IN_PROGRESS` | BU tujuan |
-| `IN_PROGRESS` | `BLOCKED` | BU tujuan |
-| `BLOCKED` | `IN_PROGRESS` | BU tujuan |
-| `IN_PROGRESS` | `DONE` | BU tujuan |
-| `NEW`, `ACKNOWLEDGED`, `IN_PROGRESS` | `CANCELLED` | Peminta |
-| `NEW`, `ACKNOWLEDGED` | `REJECTED` | BU tujuan |
-
-`DONE`, `CANCELLED`, dan `REJECTED` bersifat terminal. Transisi di luar tabel ini → `409 CONFLICT`.
-
-### Contoh: kirim request ke ATI
-
-```http
-POST /v1/requests
-Authorization: Bearer <token>
-Idempotency-Key: 5b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4
-X-Request-Id: 3f1c2d3e-4a5b-4c6d-8e7f-901234567890
-
-{
-  "from_unit": "NATARA",
-  "request_type": "MANPOWER",
-  "title": "Tukang besi untuk struktur lantai 2",
-  "description": "6 orang, 10 hari kerja, mulai 1 Desember",
-  "priority": "HIGH",
-  "due_date": "2026-12-01"
-}
-```
-
-```json
-{
-  "data": {
-    "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
-    "unit_code": "ATI",
-    "from_unit": "NATARA",
-    "to_unit": "ATI",
-    "request_type": "MANPOWER",
-    "title": "Tukang besi untuk struktur lantai 2",
-    "priority": "HIGH",
-    "status": "NEW",
-    "version": 1,
-    "created_at": "2026-11-23T01:35:00.000Z",
-    "updated_at": "2026-11-23T01:35:00.000Z"
-  },
-  "meta": { "...": "..." }
-}
-```
+- Bukti transfer boleh `image/jpeg|png|webp|heic|heif` atau `application/pdf`, maksimum
+  **1.200.000 byte** sebelum base64.
+- `nomor` unik per arah dan unit (`UNIQUE (arah, unit, nomor)`).
+- Tagihan yang sudah `Dibayar` tidak dapat dibatalkan; penyedia harus menolak bukti terlebih
+  dahulu.
+- `ref_lokal` menghubungkan tagihan ke dokumen lokal (mis. nomor invoice material) dan dipakai
+  untuk membalik status `internal_invoices` di Bangun Nusa.
+- Semua unit mengirim ringkasan `tagihanUnit` dan `logTagihan` ke MAW.
 
 ---
 
-## 10. Non-functional requirement
+### 5.7 Kabar balik (callback) dari unit
 
-| Aspek | Target |
-|---|---|
-| Availability | 99,5% per bulan |
-| Latency baca | p95 < 500 ms, p99 < 1 s |
-| Freshness data | ≤5 menit dengan webhook; ≤15 menit dengan polling |
-| Full backfill | 30 hari data < 10 menit per resource |
-| Rate limit | 120 request/menit per client; burst 240 |
-| Halaman maksimum | 200 record |
-| Payload maksimum | 1 MB |
-| Retensi tombstone | 90 hari |
-| Retensi log API | 90 hari |
-| Token TTL | 15 menit |
-| Rotasi secret | 90 hari |
-| Deployment | Semua API dan database di `maw-internal`; hanya frontend/reverse proxy publik |
-| Egress | Lewat network/proxy egress terpisah; `maw-internal` tidak terbuka ke internet |
-| Maintenance window | Diumumkan 48 jam sebelumnya |
-
-**Perilaku klien integrasi:**
-
-- Timeout request 10 detik; retry maksimum 5 kali dengan exponential backoff + jitter.
-- Menghormati `Retry-After` pada `429` dan `503`.
-- Circuit breaker per unit: setelah 5 kegagalan beruntun, hentikan sementara dan tampilkan data
-  terakhir dengan label `stale since`.
-- Satu unit gagal tidak boleh menggagalkan sinkronisasi unit lain.
-
-**Observability yang wajib disediakan BU:**
-
-- `X-Request-Id` dikembalikan di semua respons dan dicatat di log.
-- Metrik: request count, error rate, latency p50/p95/p99, rate-limit hits, last successful sync.
-- Log akses: `client_id`, `request_id`, endpoint, status, latency, jumlah record; tanpa PII/body.
-- Health check yang membedakan *liveness* dan *readiness* (database, dependency).
-- Dashboard/status page per unit atau satu status page grup.
-
----
-
-## 11. Onboarding dan conformance
-
-### 11.1 Alur onboarding unit baru
-
-1. **Registrasi** — BU mendaftarkan `unit_code`, `base_url` internal
-   (mis. `http://tajama-api:8080/v1`), kontak teknis, dan URL OpenAPI.
-2. **Kredensial** — Command Center menerbitkan `client_id` dan `client_secret` khusus unit.
-3. **Implementasi L1** — endpoint, envelope, pagination, error, change feed.
-4. **Conformance test** — BU lulus test suite dari Command Center.
-5. **Sandbox** — BU menyediakan data seed dan reset endpoint (hanya sandbox).
-6. **Backfill** — Command Center menarik seluruh data historis yang disepakati.
-7. **Rekonsiliasi awal** — jumlah record, total nilai, dan sampel acak harus cocok.
-8. **Aktivasi** — unit diaktifkan di registry dan dashboard.
-9. **L2/L3** — webhook dan command endpoint menyusul sesuai jadwal.
-
-### 11.2 Checklist conformance
-
-- [ ] `GET /health` dan `GET /meta` tersedia
-- [ ] Autentikasi menolak token tanpa scope/unit yang benar
-- [ ] `X-Request-Id` dikembalikan
-- [ ] Envelope `data`/`meta` konsisten
-- [ ] Pagination cursor stabil dan tidak duplikat
-- [ ] `updated_since` mengembalikan perubahan yang benar
-- [ ] Delete muncul sebagai tombstone
-- [ ] Error memakai format RFC 9457 dan kode yang disepakati
-- [ ] `Idempotency-Key` berfungsi (L3)
-- [ ] `If-Match` menolak versi lama (L3)
-- [ ] Rate limit mengembalikan header dan `429`
-- [ ] Webhook signature valid dan retry berjalan (L2)
-- [ ] Tidak ada PII di query string/log
-- [ ] OpenAPI lolos lint dan sesuai implementasi
-
-Command Center menyediakan **mock server** dan **Postman/Bruno collection** agar tim BU dapat
-berkembang tanpa menunggu integrasi penuh.
-
----
-
-## 12. Rekonsiliasi dan kualitas data
-
-Karena tidak ada transaksi lintas database, rekonsiliasi adalah kontrol utama.
-
-| Kontrol | Frekuensi | Aksi jika gagal |
-|---|---|---|
-| Selisih jumlah record per resource | Harian | Alert ke tim integrasi; proses ulang halaman yang gagal |
-| Selisih total `amount`/`value` per periode | Harian | Bekukan KPI periode; investigasi |
-| `max(updated_at)` per resource | Setiap sync | Deteksi data tertinggal |
-| Pasangan intercompany (`pair_id`) | Harian | Alert bila nilai/status tidak cocok |
-| Duplikat `project_code` | Harian | Karantina record; minta BU perbaiki |
-| Enum/field wajib tidak valid | Setiap ingest | Tolak record, masukkan error queue |
-| Snapshot tutup bulan | Bulanan | Hash + total dibekukan; dibandingkan dengan BU |
-
-Aturan data:
-
-- `updated_at` wajib berubah setiap mutasi dan tidak boleh mundur.
-- Tidak ada hard delete; gunakan `deleted_at`.
-- Backfill harus idempotent.
-- Record yang gagal validasi tidak boleh masuk tabel normalized; simpan di `integration_errors`
-  beserta `raw_payload`, `error_code`, dan `request_id`.
-- `raw_payload` disimpan maksimum **90 hari** untuk replay/audit, lalu dihapus; data yang sudah
-  dinormalisasi tetap disimpan.
-
----
-
-## 13. Keputusan dan pertanyaan terbuka
-
-### 13.1 Keputusan topologi (sudah diambil)
-
-Semua API Command Center dan BU berada dalam **satu Docker network terisolasi** (`maw-internal`).
-Setiap aplikasi memiliki frontend sendiri yang publik; frontend mem-proxy request ke API-nya.
-Tidak ada API gateway publik.
-
-Implikasi:
-
-- `base_url` BU adalah DNS internal, mis. `http://tajama-api:8080/v1`.
-- Autentikasi service-to-service tetap wajib.
-- Egress internet lewat network/proxy terpisah.
-- Trade-off: sederhana, tetapi blast radius satu network; mitigasi dengan token per unit,
-  read-only default, dan rate limit di frontend/proxy.
-
-### 13.2 Dua pertanyaan yang menentukan bentuk integrasi
-
-**P1 — Apakah Command Center hanya tempat pelaporan/pusat data?**
-
-Envision menunjukkan Command Center **bukan hanya laporan**: My Workspace, KPI, task, approval
-akses, opportunity, request, project, finance, obligation, payment, dan worker semuanya memiliki
-aksi tulis. Tetapi semua itu berada dalam satu aplikasi dan satu database.
-
-Setelah dipisah, pertanyaannya menjadi: **aksi tulis mana yang tetap di Command Center?**
-
-- Jika Command Center hanya pelaporan/pusat data: Command Center read-only untuk data operasional.
-- Jika Command Center adalah front door: Command Center perlu aksi tulis terbatas atau penuh.
-
-**P2 — Apakah ada aliran POST dari Command Center ke BU?**
-
-Dalam envision saat ini **tidak ada** POST antarsistem, karena hanya ada satu database. POST baru
-muncul setelah aplikasi dipisah.
-
-Ada tiga kemungkinan:
-
-1. **Tidak ada POST** — semua aksi operasional di frontend BU; Command Center hanya pull + webhook.
-2. **POST terbatas** — Command Center mengirim request/opportunity lintas unit ke BU tujuan.
-3. **POST luas** — Command Center menjadi UI utama dan menulis hampir semua object ke BU.
-
-### 13.3 Pilihan model
-
-| Model | Command Center | POST dari Command Center | L3 | Cocok jika |
+| Penerima | Endpoint | Pengirim | Kunci | Isi |
 |---|---|---|---|---|
-| **A. Reporting / central data** | Read-only data operasional + tulis data grup (user, position, KPI, task) | Tidak | Tidak | Klien ingin Command Center sederhana; semua operasional di frontend BU |
-| **B. Group hub (rekomendasi)** | Read-only data operasional + tulis data grup + workflow lintas unit | Terbatas: request & opportunity | Ya | Klien ingin satu audit trail dan satu pintu untuk aksi lintas unit |
-| **C. Single front door** | UI utama untuk hampir semua aksi | Luas | Ya | Klien ingin semua karyawan bekerja dari satu aplikasi |
+| KENDALI | `/api/tajama/status` | TJM | `TAJAMA_KEY`/`KUNCI_NK` | `{ v, ref, status, label, progres, keterangan, nomor_tajama, jenis?, pesan?, update?, qc_tajama?, komplain? }` |
+| KENDALI / TAJAMA | `/api/daarp/status` | DAARP | `DAARP_KEY`/`KUNCI_NK` (KENDALI) atau `DAARP_KEY`/`KUNCI_TJM` (TAJAMA) | `{ v, versi, ref, nomor, status, keterangan, proyek, serahTerima }` |
+| KENDALI | `/api/ati/status` | ATI | `ATI_KEY`/`KUNCI_NK` | `{ v, ref, status, keterangan, dibutuhkan, ditugaskan, tukang[], jenis?, pesan? }` |
+| KENDALI | `/api/ati/tukang` | ATI | idem | Salinan master tukang untuk absensi/upah |
+| KENDALI | `/api/ati/tukang/hapus` | ATI | idem | Hapus/nonaktifkan salinan tukang |
+| KENDALI | `/api/ati/kehadiran` | ATI | idem | `{ atiIds, kendaliIds, dari, sampai }` → baris absensi/upah |
+| KENDALI | `/api/ati/ekspor` | ATI | idem | ATI menarik snapshot data KENDALI untuk impor |
+| unit mana pun | `/api/bangun-nusa/status` | BN | `x-bn-unit: BN` + `KUNCI_<KODE>` | `{ v, jenis, pesan, ref, nomor, status, label, keterangan, nilai_diterima, items[], pengiriman[] }` |
+| TAJAMA | `/api/bangun-nusa/status` | BN | `BANGUN_NUSA_KEY`/`KUNCI_TJM` | idem |
+| DAARP | (tidak ada callback BN) | — | — | — |
 
-Catatan untuk model A: request/opportunity lintas unit tetap bisa dilakukan, tetapi **BU sumber
-POST langsung ke API BU tujuan**; Command Center hanya mengamati. Ini menghindari Command Center
-menjadi workflow engine, dengan konsekuensi audit lintas unit tersebar.
+`jenis` pada callback Bangun Nusa: `nego`, `diterima`, `sebagian`, `ditolak`, `disiapkan`,
+`dikirim`, `sampai`, `selesai`, `ada_selisih`, `dibatalkan`.
 
-**Rekomendasi: B.** Alasannya:
+Callback bersifat **at-least-once**. Penerima harus memperlakukan pesan sebagai “status terbaru
+untuk `ref`”, bukan sebagai event unik. Versi lama diabaikan bila penerima menyimpan `versi`.
 
-- Board dan My Workspace tetap mendapat satu pintu.
-- BU tetap system of record untuk data operasional.
-- POST hanya untuk object lintas unit, sehingga surface area kecil.
-- Audit lintas unit tetap terpusat.
+---
 
-Jika klien memilih **A**, standar ini tetap berlaku; cukup nonaktifkan L3 dan gunakan pull +
-webhook. Jika memilih **C**, L3 perlu diperluas untuk project, finance, obligation, payment, dan
-worker.
+## 6. Mesin status
 
-### 13.4 Keputusan lain yang masih terbuka
+### Pekerjaan Natara → TAJAMA
 
-| # | Keputusan | Rekomendasi |
+```
+masuk → diterima → berjalan → siap_inspeksi → selesai
+  │        └── ditolak
+  └── dibatalkan
+```
+
+KENDALI memetakan: `diterima|berjalan` → `IN_PROGRESS`, `ditolak` → `TAJAMA_REJECTED`,
+`siap_inspeksi` → `READY_INSPECTION`, `selesai` → `DONE`.
+
+### Permintaan gambar → Ruaka
+
+```
+Masuk → Diproses → Dikirim → Selesai
+                       └── Revisi diminta → Diproses (ulang)
+Masuk → Ditolak
+Masuk/Diproses → Dibatalkan
+```
+
+Status `Diterima` hanya berlaku pada **serah terima**, bukan pada permintaan. Bila masih ada
+serah terima lain yang berstatus `Dikirim`, permintaan tetap `Dikirim` sampai semuanya ditanggapi.
+
+### Permintaan tenaga → ATI
+
+```
+Masuk → Diproses → Terpenuhi sebagian → Terpenuhi → Selesai
+Masuk/Diproses → Ditolak
+Masuk/Diproses → Dibatalkan
+```
+
+### Order material → Bangun Nusa
+
+```
+masuk → (nego ⇄ masuk) → diterima | sebagian | ditolak | dibatalkan
+                                          └── selesai | ada_selisih
+```
+
+### Tagihan antar unit
+
+```
+Ditagihkan → Dibayar
+     │           └── Bukti ditolak (oleh penyedia) → Ditagihkan (bayar ulang)
+     └── Dibatalkan
+```
+
+---
+
+## 7. Kepemilikan data
+
+Prinsip: **satu record, satu penulis**. Tidak ada transaksi ACID lintas unit.
+
+| Domain | System of record | Pihak lain |
 |---|---|---|
-| 1 | Autentikasi: OAuth2 client credentials atau API key + HMAC? | OAuth2; API key hanya fallback |
-| 2 | Target freshness dashboard? | 5 menit (webhook), fallback 15 menit (polling) |
-| 3 | Region hosting dan data residency? | Indonesia, jika ada kewajiban regulasi |
-| 4 | Retensi dan klasifikasi PII? | Minimal 90 hari log; PII diminimalkan |
-| 5 | Berapa lama versi lama didukung? | 6 bulan setelah versi baru |
-| 6 | Siapa membangun aplikasi BU dan siapa menjamin conformance? | Tim BU membangun; Command Center menyediakan test suite |
-| 7 | Apakah ada unit yang butuh on-prem/offline? | Perlu dipetakan sejak awal |
+| Akun, role, sesi | Unit masing-masing | MAW hanya memverifikasi password dan menerima `jabatan` |
+| Unit, registry, konten publik | MAW | Unit tidak menulis registry MAW |
+| Ringkasan keuangan unit | Unit | MAW membaca agregat + daftar terbatas; **tidak menyimpan record** |
+| Proyek & progress | KENDALI | TAJAMA/DAARP/ATI/BN menerima `ref` pekerjaan |
+| Pekerjaan spesialis (SPK) | TAJAMA | KENDALI menyimpan salinan + status |
+| Proyek desain & gambar | Ruaka | KENDALI/TAJAMA menyimpan salinan permintaan + status |
+| Tukang, asesmen, pelatihan | ATI | KENDALI menyimpan salinan tukang untuk absensi/upah |
+| Material, stok, order, tagihan material | Bangun Nusa | Unit pemesan menyimpan salinan order + status |
+| Tagihan antar unit | Unit penagih (sisi `keluar`) dan unit pembayar (sisi `masuk`) | MAW membaca keduanya dan mencocokkan `nomor` |
+| Kas unit | Unit | MAW hanya menerima agregat |
+| Audit | Unit masing-masing | Tidak ada agregasi pusat |
+
+Aturan:
+
+- Unit **tidak boleh** menyajikan data unit lain, kecuali salinan eksekusi yang memang dikirim
+  ke dirinya.
+- MAW **tidak menulis** data operasional unit. Satu-satunya penulisan MAW ke unit adalah
+  tanggapan laporan pelatihan.
+- Penghapusan dilakukan **hard delete** di unit asal, lalu dikirim ke unit penerima sebagai aksi
+  `hapus`/`batal`. Tidak ada tombstone.
+- Tidak ada `external_ref` global; penghubungnya adalah `ref`/`nomor` yang disepakati.
 
 ---
 
-## 14. Migrasi dari envision satu database
+## 8. Non-functional
 
-Envision klien memakai satu Supabase dengan RLS. Pemisahan dilakukan bertahap, bukan big-bang.
+| Aspek | Kenyataan |
+|---|---|
+| Hosting | Cloudflare Workers, D1, R2, KV |
+| Batas cron | 5 per akun gratis; ATI & Ruaka memakai pemrosesan oportunistik |
+| Cache ringkasan | 5 menit di `caches.default` |
+| Timeout | 8–20 detik per panggilan |
+| Retry | Outbox; lihat §4.5 |
+| Ukuran body | 4 KB–2,5 MB tergantung endpoint |
+| Availability | Mengikuti Cloudflare + D1; tidak ada SLA tertulis |
+| Observability | `console.error` terstruktur (`galat` dengan path/pesan), `observability.enabled = true` |
+| Audit API | `audit_log`/`kendali_audit_log` lokal; tidak ada log terpusat |
+| Rate limit login | Kunci per username setelah beberapa kegagalan (`app_login_attempts`, `rate_limits`) |
+| PII | Nama, kontak, upah tukang, data pelanggan tersebar di unit; belum ada klasifikasi formal |
+| Backup | Tidak ada kebijakan tertulis; D1/R2/KV milik akun klien |
 
-| Fase | Isi | Hasil |
+**Perilaku klien integrasi yang disarankan:**
+
+- Timeout 10 detik; retry 3–5 kali dengan backoff.
+- Hormati `409` (jangan retry tanpa memperbaiki state).
+- Simpan `ref` secara idempoten di sisi pengirim.
+- Tampilkan “data tidak terbaca” bila ringkasan gagal; jangan menganggap nol.
+
+---
+
+## 9. Rekonsiliasi
+
+Tidak ada change feed, jadi rekonsiliasi dilakukan saat pembacaan:
+
+| Kontrol | Frekuensi | Aksi |
 |---|---|---|
-| 0 | Pertahankan Supabase tunggal sebagai baseline | Sistem saat ini tetap berjalan |
-| 1 | Bangun adapter API per unit di atas view/RPC Supabase (read-only) | Kontrak diuji tanpa memindahkan data |
-| 2 | Pindahkan tabel operasional milik unit ke aplikasi BU; Command Center menyimpan cache | BU menjadi system of record |
-| 3 | Aktifkan webhook dan, jika dipilih, command endpoint; hentikan query lintas unit langsung | Integrasi resmi |
-| 4 | Rekonsiliasi penuh, lalu hapus tabel operasional dari Command Center | Pemisahan selesai |
+| Ringkasan unit gagal | Setiap buka dashboard | Tampilkan “Gagal dibaca” + pesan unit |
+| Tagihan `nomor` sama di dua sisi | Setiap ringkasan | Bandingkan nominal/status; selisih tampil di MAW |
+| Order material `ref` sama | Setiap ringkasan BN | `nilaiDiterimaPerUnit` vs salinan unit |
+| Salinan tukang KENDALI vs ATI | Saat impor/ekspor manual | Impor ulang dari ATI |
+| Proyek/pekerjaan lintas unit | Saat buka halaman | Status dari callback + `/status` |
 
-Aturan migrasi:
-
-- Jangan dual-write. Gunakan satu penulis, lalu shadow-read untuk verifikasi.
-- Setiap fase punya kriteria keluar terukur: rekonsiliasi, error rate, dan freshness.
-- Data historis dimigrasikan dengan `external_ref` agar ID lama dapat dilacak.
-- Setelah cutover, Command Center tidak boleh lagi membaca tabel BU secara langsung.
-- Tabel `position_catalog`, `position_kpis`, `user_positions`, `kpi_monthly`, dan `work_items`
-  tetap di Command Center; tabel operasional per unit pindah ke aplikasi BU.
+MAW **tidak** melakukan auto-koreksi. Selisih ditampilkan, bukan diperbaiki.
 
 ---
 
-## 15. Contoh alur end-to-end
+## 10. Onboarding unit baru (contoh: AZETTA)
 
-Contoh di bawah memakai **model B (group hub)**. Untuk model A, ganti langkah `POST` dari Command
-Center dengan aksi di frontend BU; Command Center hanya menerima webhook/change feed.
+1. **Buat Worker + D1** untuk unit baru; salin pola `ati-website` atau `daarp-website`.
+2. **Daftarkan unit** di MAW (`units`): `kode`, `nama`, `slug`, `app_url`, `tampil_publik`.
+3. **Buat secret SSO**:
+   - Cloudflare Worker unit: `SSO_SECRET`.
+   - Cloudflare Worker `maw-group`: `SSO_AZT` (nilai sama).
+4. **Tambahkan role unit** di `sipatuo/src/lib/config.js` (`ROLES.AZT`) dan di aplikasi unit.
+5. **Implementasikan tiga endpoint MAW**:
+   - `GET /sso`
+   - `POST /api/sipatuo/verify-login`
+   - `POST /api/sipatuo/ringkasan`
+6. **Tambahkan Service Binding** `UNIT_AZT` di `wrangler.toml` `maw-group` bila satu akun.
+7. **Buat kunci pasangan** untuk setiap unit yang bertransaksi, lalu isi di kedua sisi.
+8. **Uji**:
+   - Login grup → SSO → sesi unit.
+   - `ringkasan` mengembalikan `{ ok:true, unit:'AZT', generatedAt, ... }`.
+   - Tanda tangan salah → `401`.
+   - Kirim ulang `ref` yang sama → tidak duplikat.
+9. **Daftarkan di halaman MAW** dan pastikan muncul di `/holding/unit`.
 
-### 15.1 Sinyal opportunity Natara → TAJAMA
+Checklist minimum agar unit dianggap “tersambung”:
 
-1. Natara membuat sinyal opportunity untuk TAJAMA.
-2. Command Center memanggil `POST /v1/opportunities` di API TAJAMA (L3), dengan idempotency key.
-3. TAJAMA menyimpan salinan eksekusi dan mengembalikan `201`.
-4. Ketika status berubah, TAJAMA mengirim webhook `record.upserted` (L2).
-5. Command Center memperbarui state kanonik dan menampilkan sinyal di Revenue Radar TAJAMA.
-6. Jika TAJAMA memenangkan peluang, project baru dibuat di aplikasi TAJAMA dan ditarik lewat
-   change feed.
-
-### 15.2 Refresh dashboard Board
-
-1. Scheduler memanggil `GET /v1/changes?since=<cursor>` pada ketujuh unit secara paralel.
-2. Command Center memvalidasi dan melakukan upsert ke cache/normalized store.
-3. KPI dihitung ulang dari data yang sudah dinormalisasi.
-4. Dashboard membaca cache; tidak memanggil API BU secara langsung saat halaman dibuka.
-5. Jika salah satu unit gagal, dashboard menampilkan data terakhir + label “stale since …”.
-
-### 15.3 Request lintas unit Natara → ATI
-
-1. Pengguna membuat request di Command Center.
-2. Command Center menyimpan state `NEW` dan memanggil `POST /v1/requests` di API ATI.
-3. ATI menyimpan salinan, mengembalikan `201`, lalu memproses.
-4. ATI mengirim webhook setiap perubahan status (`ACKNOWLEDGED`, `IN_PROGRESS`, `DONE`).
-5. Command Center memperbarui state dan memberi notifikasi ke peminta.
-6. Jika webhook gagal, polling `/changes` tetap menangkap perubahan.
-
-### 15.4 Intercompany Natara ↔ TAJAMA
-
-1. Natara mencatat pembelian specialist dari TAJAMA.
-2. Kedua aplikasi menyimpan record dengan `pair_id` yang sama dan `direction` berbeda.
-3. Command Center menarik keduanya dan mencocokkan `pair_id`, nilai, dan status.
-4. Selisih > 0 memicu alert rekonsiliasi; tidak ada auto-koreksi.
+- [ ] `/health` → `200 ok`
+- [ ] `GET /sso` memverifikasi tiket dan menolak tiket ulang
+- [ ] `POST /api/sipatuo/verify-login` mengembalikan `jabatan` yang dikenal MAW
+- [ ] `POST /api/sipatuo/ringkasan` mengembalikan `ok:true` + `unit` + `generatedAt`
+- [ ] Semua endpoint HMAC menolak signature/waktu yang salah
+- [ ] `ref`/`nomor` unik dan idempoten
+- [ ] Outbox/retry tidak menggandakan record
+- [ ] Tidak ada PII di log
 
 ---
 
-## 16. File terkait
+## 11. Keamanan operasional
 
-- Kontrak OpenAPI 3.1: [`openapi-business-unit.v1.yaml`](./openapi-business-unit.v1.yaml)
-- Envision klien: [`../client-vision-maw-group-os.md`](../client-vision-maw-group-os.md)
-- Paket envision: [`../clients_files/app/`](../clients_files/app/)
+- Secret disimpan di **Cloudflare → Worker → Settings → Variables and Secrets**. File
+  `.dev.vars` sengaja tidak disertakan dalam paket.
+- Jangan menaruh secret di `wrangler.toml` `[vars]` (nilai `[vars]` terlihat di repo).
+- Kunci pasangan harus berbeda per unit. Jangan memakai satu kunci untuk semua.
+- `POST` formulir dari browser dilindungi pemeriksaan `Origin` (CSRF tambahan selain `SameSite`).
+  Endpoint integrasi tidak memakai Origin; keasliannya dibuktikan dengan HMAC.
+- Signature memakai perbandingan constant-time.
+- Tiket SSO berumur pendek dan sekali pakai.
+- **Belum ada**: rotasi otomatis, audit akses API terpusat, rate limit per client integrasi,
+  IP allowlist, mTLS.
+
+---
+
+## 12. Selisih terhadap draf v1 (jangan dibangun terhadap yang fiktif)
+
+| Draf v1 | Kenyataan v2 |
+|---|---|
+| Docker network `maw-internal`, reverse proxy, `*-api:8080` | Cloudflare Workers + D1 + Service Binding |
+| OAuth2 client credentials, JWT 15 menit | HMAC per request, tanpa token |
+| `Authorization: Bearer`, `X-Request-Id`, `Idempotency-Key`, `If-Match` | Tidak ada header tersebut |
+| `/v1/projects`, `/v1/changes`, `/v1/finance-entries`, dst. | Tidak ada. Yang ada endpoint domain-spesifik per unit |
+| Envelope `{ data, meta }`, cursor, `has_more` | `{ ok, ... }` / `{ ok:false, message }` |
+| RFC 9457 Problem Details | `message` bebas |
+| Change feed + tombstone + full backfill | Ringkasan agregat + callback + outbox |
+| Command Center sebagai group hub dengan L3 | MAW read-only + satu penulisan (tanggapan laporan) |
+| `unit_code` + `user_id` global | `username` sebagai kunci; tidak ada ID global |
+| Webhook `X-MAW-Signature` dengan `t=...,v1=...` | `x-maw-ts` + `x-maw-sig` (hex), formula `${ts}.${body}` |
+
+---
+
+## 13. Rekomendasi bila standar ingin dinaikkan
+
+Ini bukan pekerjaan yang sudah ada; hanya arah yang masuk akal:
+
+1. **Samakan bentuk respons** (`ok`, `message`, `v`) dan tambahkan `request_id` untuk korelasi.
+2. **Tambahkan `Idempotency-Key`** di samping `ref` untuk payload yang tidak punya kunci bisnis.
+3. **Tambahkan endpoint status kesehatan integrasi** per unit (`/health` sudah ada; tambahkan
+   `last_outbox_at`, `queue_depth`).
+4. **Sediakan change feed ringan** bila MAW perlu drill-down atau analitik historis.
+5. **Pusatkan audit integrasi** minimal untuk `verify-login`, `ringkasan`, dan `tagihan-unit`.
+6. **Rotasi kunci** dengan dua kunci aktif dan tanggal kedaluwarsa.
+7. **Rate limit** per unit pengirim di endpoint integrasi.
+8. **Klasifikasi PII** dan retensi untuk data tukang/pelanggan.
+
+---
+
+## 14. File rujukan (baca-saja)
+
+- SSO & verifikasi tiket: `sipatuo/docs/SSO.md`, `sipatuo/src/lib/sso.js`,
+  `sipatuo/docs/sso-verify.js`
+- MAW → unit: `sipatuo/src/lib/data-unit.js`, `sipatuo/src/lib/login-unit.js`
+- Modul tagihan bersama: `_bersama/tema/tagihan-unit.js`
+- Bangun Nusa: `bangun-nusa/docs/API-UNIT.md`, `bangun-nusa/src/lib/unit-api.js`
+- KENDALI: `kendali-natara-v2/ALUR-KENDALI.md`, `kendali-natara-v2/ROLE-MATRIX.md`,
+  `kendali-natara-v2/src/worker.js`
+- TAJAMA: `tajama-website/src/integrasi.js`, `tajama-website/src/sipatuo.js`,
+  `tajama-website/src/tagihan-unit.js`
+- ATI: `ati-website/src/pages/permintaan.js`, `ati-website/src/pages/akun.js`
+- Ruaka: `daarp-website/src/pages/permintaan.js`, `daarp-website/src/pages/akun.js`
+- Uji lintas unit: `_pengujian/uji-sinkron.mjs`, `_pengujian/uji-tagihan*.mjs`,
+  `_pengujian/uji-material.mjs`, `_pengujian/uji-tiga-unit.mjs`
