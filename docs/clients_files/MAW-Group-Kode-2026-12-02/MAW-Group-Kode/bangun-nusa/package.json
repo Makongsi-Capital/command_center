@@ -1,0 +1,16 @@
+{
+  "name": "bangun-nusa",
+  "version": "1.0.0",
+  "description": "Bangun Nusa — website toko material grup Sipatuo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply bangun-nusa-db --local",
+    "db:migrate": "wrangler d1 migrations apply bangun-nusa-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  }
+}

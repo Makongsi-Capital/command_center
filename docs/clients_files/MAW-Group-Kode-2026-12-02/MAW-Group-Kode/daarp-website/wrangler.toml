@@ -1,0 +1,32 @@
+name = "daarp"
+main = "src/index.js"
+compatibility_date = "2026-09-18"
+workers_dev = true
+
+# Tanpa cron: batas 5 cron akun gratis sudah terpakai unit lain. Outbox diproses saat ada kunjungan.
+[triggers]
+crons = []
+
+[[d1_databases]]
+binding = "DB"
+database_name = "daarp-db"
+database_id = "b9274a10-1ba6-4978-bc18-e1c89671bba7"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BERKAS"
+bucket_name = "daarp-berkas"
+
+[vars]
+DAARP_URL = "https://daarp.natarakonstruksi.workers.dev"
+SIPATUO_URL = "https://maw-group.natarakonstruksi.workers.dev"
+KENDALI_URL = "https://kendali-natara-v2.natarakonstruksi.workers.dev"
+TAJAMA_URL = "https://tajama-website.tajama.workers.dev"
+
+[observability]
+enabled = true
+
+# workers.dev di akun yang sama tidak bisa saling fetch → Service Binding ke KENDALI. TAJAMA di akun lain (fetch biasa).
+[[services]]
+binding = "UNIT_NK"
+service = "kendali-natara-v2"

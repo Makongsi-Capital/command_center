@@ -1,0 +1,16 @@
+{
+  "name": "sipatuo",
+  "version": "1.0.0",
+  "description": "Sipatuo — portal grup Natara, TAJAMA, Bangun Nusa, DAARP Architect, ATI",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply sipatuo-db --local",
+    "db:migrate": "wrangler d1 migrations apply sipatuo-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  },
+  "private": true,
+  "type": "module"
+}

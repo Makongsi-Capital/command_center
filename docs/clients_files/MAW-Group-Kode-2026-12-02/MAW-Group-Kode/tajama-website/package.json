@@ -1,0 +1,15 @@
+{
+  "name": "tajama",
+  "version": "1.0.0",
+  "description": "TAJAMA x NATARA Command Center",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply tajama-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply tajama-db --local"
+  },
+  "devDependencies": {
+    "wrangler": "^3.114.17"
+  },
+  "private": true
+}

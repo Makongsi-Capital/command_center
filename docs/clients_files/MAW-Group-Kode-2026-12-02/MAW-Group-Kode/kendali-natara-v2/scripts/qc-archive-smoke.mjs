@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'..');
+const worker=fs.readFileSync(path.join(root,'src/worker.js'),'utf8');
+const app=fs.readFileSync(path.join(root,'public/app.js'),'utf8');
+const html=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
+const must=(c,m)=>{if(!c)throw new Error(m)};
+for(const mk of ['async function readDivisionReport','reportReadMatch','reportKind:kind','withPhotos','buildQcReportSnapshot(env,range,{projectId:scopeId,withPhotos})','temuanSelesai','photoDocId:photos','beforeDocId:photos','"qc","qc_archive"','Tidak ada hasil inspeksi QC pada periode/lingkup ini']) must(worker.includes(mk),`Backend marker hilang: ${mk}`);
+for(const mk of ['renderQcArchive','qc_archive:renderQcArchive','v3427OpenPdf','v3427MarkRead','v3427QcComposeFields','Buka PDF','Belum dibaca','state.navClicked']) must(app.includes(mk),`Frontend marker hilang: ${mk}`);
+must(html.includes('data-view="qc_archive"'),'Menu Arsip Laporan QC hilang');
+for(const mk of ['"qc,koordinator_supporting"','function roleQueueHas','qcBulkVerifyHandler','"/api/qc/findings/verify-bulk"','migrateQcVerifyQueue']) must(worker.includes(mk),`V3.4.30 marker hilang: ${mk}`);
+for(const mk of ['qcPaginate','qc-flow','data-qc-tab','Temuan yang harus saya perbaiki','QC_STATUS_ID','openQcBulkVerify','/api/qc/findings/verify-bulk','qcVerifyAll']) must(app.includes(mk),`V3.4.30 frontend marker hilang: ${mk}`);
+must(/qcVerify: roleIn\(user,\[[^\]]*"koordinator_supporting"/.test(worker),'Head of Supporting harus bisa verifikasi');
+must(/roleIn\(user,\["head_unit_bisnis","direktur"\]\)\) return json\(\{ok:true,row:rec,counted:false\}\)/.test(worker),'Status Dibaca hanya dihitung untuk Head Unit Bisnis/Direktur');
+console.log('QC archive smoke OK — arsip laporan, jenis Inspeksi/Temuan, lingkup proyek, PDF dengan foto, status baca.');

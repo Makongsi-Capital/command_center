@@ -1,0 +1,28 @@
+name = "bangun-nusa"
+main = "src/index.js"
+compatibility_date = "2026-09-18"
+workers_dev = true
+
+[triggers]
+crons = ["*/15 * * * *", "0 19 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bangun-nusa-db"
+database_id = "030c57fc-ab48-4a51-b39d-3ab0fe2d2962"
+migrations_dir = "migrations"
+
+[vars]
+SIPATUO_URL = "https://maw-group.natarakonstruksi.workers.dev"
+
+[observability]
+enabled = true
+
+# Kirim pemberitahuan ke KENDALI lewat Service Binding (workers.dev di akun yang sama tidak bisa saling fetch).
+[[services]]
+binding = "UNIT_NK"
+service = "kendali-natara-v2"
+
+[[services]]
+binding = "UNIT_ATI"
+service = "ati"

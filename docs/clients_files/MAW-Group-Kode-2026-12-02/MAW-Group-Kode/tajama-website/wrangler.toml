@@ -1,0 +1,35 @@
+name = "tajama-website"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# File website (halaman umum & aplikasi internal)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Database — ganti dengan ID dari Cloudflare → Storage & Databases → D1 → tajama-db
+[[d1_databases]]
+binding = "DB"
+database_name = "tajama-db"
+database_id = "d0ab7db5-ca6d-49a5-866d-2ac9b820cd9d"
+migrations_dir = "migrations"
+
+# Penyimpanan lampiran — ganti dengan ID dari Cloudflare → Storage & Databases → Workers KV → tajama-files
+[[kv_namespaces]]
+binding = "FILES_KV"
+id = "38edf4d723264861981267320a764ead"
+
+# SETUP_CODE TIDAK ditulis di sini (repo GitHub bisa dilihat orang lain).
+# Tambahkan sebagai Secret di Cloudflare → Worker tajama → Settings → Variables and Secrets.
+
+# Integrasi MAW Group — alamat website unit lain (bukan rahasia).
+# Rahasia diisi di Cloudflare → Worker → Settings → Variables and Secrets:
+#   KUNCI_NK        = sama dengan TAJAMA_KEY di KENDALI (Natara)
+#   BANGUN_NUSA_KEY = sama dengan KUNCI_TJM di Bangun Nusa
+[vars]
+KENDALI_URL = "https://kendali-natara-v2.natarakonstruksi.workers.dev"
+BANGUN_NUSA_URL = "https://bangun-nusa.natarakonstruksi.workers.dev"
+
+# Kirim ulang kabar yang tertunda ke KENDALI / Bangun Nusa
+[triggers]
+crons = ["*/15 * * * *"]

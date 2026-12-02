@@ -1,0 +1,16 @@
+{
+  "name": "ati",
+  "version": "1.0.0",
+  "description": "Website ATI (Akademi Tukang Indonesia) — grup MAW",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply ati-db --local",
+    "db:migrate": "wrangler d1 migrations apply ati-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  }
+}

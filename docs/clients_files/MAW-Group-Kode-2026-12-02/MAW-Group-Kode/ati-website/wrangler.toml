@@ -1,0 +1,31 @@
+name = "ati"
+main = "src/index.js"
+compatibility_date = "2026-09-18"
+workers_dev = true
+
+# Tanpa cron: batas 5 cron akun gratis sudah terpakai unit lain. Outbox diproses saat ada kunjungan.
+[triggers]
+crons = []
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ati-db"
+database_id = "3d5ce71b-5473-4061-8092-744ee2929a32"
+migrations_dir = "migrations"
+
+[vars]
+SIPATUO_URL = "https://maw-group.natarakonstruksi.workers.dev"
+KENDALI_URL = "https://kendali-natara-v2.natarakonstruksi.workers.dev"
+BANGUN_NUSA_URL = "https://bangun-nusa.natarakonstruksi.workers.dev"
+
+[observability]
+enabled = true
+
+# workers.dev di akun yang sama tidak bisa saling fetch → Service Binding.
+[[services]]
+binding = "UNIT_NK"
+service = "kendali-natara-v2"
+
+[[services]]
+binding = "UNIT_BN"
+service = "bangun-nusa"

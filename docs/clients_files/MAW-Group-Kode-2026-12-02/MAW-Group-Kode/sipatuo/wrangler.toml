@@ -1,0 +1,33 @@
+name = "maw-group"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[triggers]
+crons = ["0 19 * * *"] # 03.00 WITA: bersihkan sesi kedaluwarsa
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sipatuo-db"
+database_id = "4fe8569c-3964-4972-aca2-a688d28bf4a8"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
+
+# Sambungan langsung ke website unit di akun Cloudflare yang sama (Worker tidak boleh memanggil workers.dev lain lewat internet).
+[[services]]
+binding = "UNIT_NK"
+service = "kendali-natara-v2"
+
+[[services]]
+binding = "UNIT_BN"
+service = "bangun-nusa"
+
+[[services]]
+binding = "UNIT_ATI"
+service = "ati"
+
+[[services]]
+binding = "UNIT_DAARP"
+service = "daarp"

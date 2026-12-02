@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#101828" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Nara System" />
+  <meta name="application-name" content="Nara System" />
+  <title>Nara System — Natara Konstruksi</title>
+  <link rel="stylesheet" href="/styles.css?v=3.4.52" />
+</head>
+<body>
+  <div id="loginScreen" class="login-screen hidden">
+    <div class="login-shell">
+      <section class="login-brand-panel">
+        <div class="login-brand-inner">
+          <img class="login-logo" src="/assets/natara-logo.jpeg" alt="Natara Konstruksi" />
+          <div class="login-brand-copy">
+            <span class="eyebrow">PROJECT CONTROL SYSTEM</span>
+            <h1>NARA SYSTEM</h1>
+            <p>Sistem operasional terintegrasi Natara Konstruksi untuk proyek, progres, QC, procurement, keuangan, dan close-out.</p>
+          </div>
+          <div class="login-brand-foot">Natara Konstruksi • CV. Syarikah Konstruksi Indonesia</div>
+        </div>
+      </section>
+      <form id="loginForm" class="login-card">
+        <div class="login-form-head">
+          <img class="login-form-mark" src="/assets/natara-mark.png" alt="Natara" />
+          <div><span class="eyebrow dark">NARA SYSTEM</span><h2>Selamat datang</h2></div>
+        </div>
+        <p class="login-lead">Masuk menggunakan akun Nara System yang telah diberikan sesuai posisi/jabatan Anda.</p>
+        <label>Username / Email<input id="loginUsername" autocomplete="username" placeholder="Masukkan username atau email" required /></label>
+        <label>Password<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Masukkan password" required /></label>
+        <label class="check"><input id="loginRemember" type="checkbox" /> Ingat saya di perangkat ini</label>
+        <button class="btn primary wide login-submit" type="submit">Masuk ke Nara System</button>
+        <div id="loginError" class="form-error"></div>
+        <a class="public-portal-link" href="/info">Lihat Sistem Informasi Publik Natara →</a><div class="login-security">Akses, menu, dan proyek otomatis mengikuti role serta penugasan akun.</div>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand"><div class="brand-logo-wrap"><img src="/assets/natara-mark.png" alt="Natara Konstruksi" /></div><div><b>NARA SYSTEM</b><span>Natara Konstruksi • V3.4.52</span></div></div>
+      <nav id="nav">
+        <button data-view="dashboard" class="nav-item active">▦ Dashboard</button>
+        <button data-view="tasks" class="nav-item task-nav">✓ Tugas Saya <span id="taskBadge" class="task-badge hidden">0</span></button>
+        <button data-view="projects" class="nav-item">▣ Proyek</button>
+        <button data-view="finance" class="nav-item">Rp Keuangan</button>
+        <button data-view="payments" class="nav-item">⇄ Pembayaran Proyek</button>
+        <button data-view="directory" class="nav-item">☷ Database Mitra</button>
+        <button data-view="fund_requests" class="nav-item">↗ Pengajuan Dana</button>
+        <button data-view="progress" class="nav-item">⌁ Progress</button>
+        <button data-view="opname" class="nav-item">▤ QS / Volume</button>
+        <button data-view="asbuilt" class="nav-item">▥ As-Built / Drafter</button>
+        <button data-view="qc" class="nav-item">✓ QC Dashboard</button>
+        <button data-view="qc_archive" class="nav-item">▤ Arsip Laporan QC</button>
+        <button data-view="cco" class="nav-item">± CCO / Addendum</button>
+        <button data-view="procurement" class="nav-item">◫ PR / Vendor</button>
+        <button data-view="material" class="nav-item">▦ Request Material</button>
+        <button data-view="tajama" class="nav-item">◩ Pekerjaan TAJAMA</button>
+        <button data-view="daarp" class="nav-item">✎ Permintaan Gambar</button>
+        <button data-view="ati" class="nav-item">♜ ATI</button>
+        <button data-view="documents" class="nav-item">⌑ Dokumen</button>
+        <button data-view="flow" class="nav-item">→ Alur Proyek</button>
+        <button data-view="closeout" class="nav-item">● Close-Out</button>
+        <button data-view="public_info" class="nav-item">◎ Informasi Publik</button>
+        <button data-view="employees" class="nav-item">♙ Karyawan & Akses</button>
+        <button data-view="master" class="nav-item">⚙ Master Data</button>
+        <button data-view="audit" class="nav-item">☰ Audit Log</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="userName" class="who"></div>
+        <div id="userRole" class="role"></div>
+        <div class="foot-actions"><button id="changePasswordBtn" class="btn ghost small">Ganti password</button><button id="logoutBtn" class="btn ghost small">Keluar</button></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="burger" class="icon-btn" aria-label="Menu">☰</button>
+        <div class="page-heading"><h2 id="pageTitle">Dashboard</h2><p id="pageSubtitle">Kontrol proyek berdasarkan data aktual yang diinput tim.</p></div>
+        <div class="topbar-user" id="topbarUser">
+          <div class="user-avatar" id="topbarAvatar">N</div>
+          <div><b id="topbarGreeting">Halo</b><span id="topbarRole">Natara Konstruksi</span></div>
+        </div>
+        <div class="top-actions"><select id="globalProjectFilter"><option value="">Semua proyek</option></select><button id="refreshBtn" class="btn ghost">↻ Refresh</button></div>
+      </header>
+      <section id="content" class="content"><div class="loading"><div class="spinner"></div>Memuat Nara System…</div></section>
+    </main>
+  </div>
+
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head"><div><h3 id="modalTitle">Form</h3><p id="modalHint"></p></div><button id="modalClose" class="icon-btn" type="button">✕</button></div>
+      <form id="modalForm" class="modal-body"></form>
+      <div class="modal-foot"><button id="modalCancel" class="btn ghost" type="button">Batal</button><button id="modalSave" class="btn primary" type="button">Simpan</button></div>
+    </div>
+  </div>
+
+  <div id="confirmBackdrop" class="modal-backdrop hidden">
+    <div class="confirm-box"><h3>Konfirmasi</h3><p id="confirmText"></p><div class="confirm-actions"><button id="confirmCancel" class="btn ghost">Batal</button><button id="confirmOk" class="btn danger">Ya, lanjutkan</button></div></div>
+  </div>
+
+  <div id="toastArea" class="toast-area"></div>
+  <script>
+    // Aplikasi terpasang (PWA): bila Chrome membuka jendela aplikasi untuk tautan masuk dari MAW Group OS (/sso?t=...),
+    // teruskan ke alamat itu supaya login otomatis tetap jalan.
+    if ('launchQueue' in window) {
+      window.launchQueue.setConsumer(function (p) {
+        try {
+          var u = p && p.targetURL ? new URL(p.targetURL) : null;
+          if (u && u.origin === location.origin && u.pathname === '/sso' && location.pathname !== '/sso') location.replace(u.href);
+        } catch (e) { /* abaikan */ }
+      });
+    }
+    window.__kendaliBootTimer = setTimeout(function () {
+      var login = document.getElementById('loginScreen');
+      var app = document.getElementById('app');
+      if (login && app && login.classList.contains('hidden') && app.classList.contains('hidden')) {
+        login.classList.remove('hidden');
+        var card = login.querySelector('.login-card');
+        if (card) card.innerHTML = '<img src="/assets/natara-mark.png" alt="Natara" style="width:64px;height:64px;border-radius:16px;margin-bottom:14px"><h1>Nara System</h1><p>Aplikasi gagal dimuat.</p><div class="form-error" style="display:block">Frontend tidak berhasil dijalankan. Muat ulang halaman. Jika tetap muncul, gunakan build V3.4.52 atau periksa Console browser.</div><button class="btn primary wide" type="button" onclick="location.reload()">Muat Ulang</button>';
+      }
+    }, 3500);
+  </script>
+  <script src="/app.js?v=3.4.52" type="module"></script>
+</body>
+</html>

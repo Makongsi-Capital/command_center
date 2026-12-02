@@ -1,0 +1,17 @@
+{
+  "name": "nara-system-natara",
+  "version": "3.4.52",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/check.mjs && node scripts/qa-final.mjs && node scripts/worker-role-smoke.mjs && node scripts/pm-access-smoke.mjs && node scripts/pm-page-runtime-smoke.mjs && node scripts/pm-vendor-flow-smoke.mjs && node scripts/vendor-free-text-smoke.mjs && node scripts/qc-control-smoke.mjs && node scripts/button-flow-audit.mjs && node scripts/qc-before-after-smoke.mjs && node scripts/asbuilt-qs-smoke.mjs && node scripts/dashboard-dual-chart-smoke.mjs && node scripts/qc-team-pm-pic-smoke.mjs && node scripts/public-info-smoke.mjs && node scripts/qc-visit-route-smoke.mjs && node scripts/site-manager-smoke.mjs && node scripts/performance-smoke.mjs && node scripts/email-notification-smoke.mjs && node scripts/qc-konfirmasi-smoke.mjs && node scripts/pwa-smoke.mjs && node scripts/report-range-smoke.mjs && node scripts/finance-smoke.mjs && node scripts/directory-smoke.mjs && node scripts/qc-archive-smoke.mjs && node scripts/finance-import-smoke.mjs && node scripts/sipatuo-sso-smoke.mjs",
+    "build": "node scripts/check.mjs && node scripts/qa-final.mjs && node scripts/worker-role-smoke.mjs && node scripts/pm-access-smoke.mjs && node scripts/pm-page-runtime-smoke.mjs && node scripts/pm-vendor-flow-smoke.mjs && node scripts/vendor-free-text-smoke.mjs && node scripts/qc-control-smoke.mjs && node scripts/button-flow-audit.mjs && node scripts/qc-before-after-smoke.mjs && node scripts/asbuilt-qs-smoke.mjs && node scripts/dashboard-dual-chart-smoke.mjs && node scripts/qc-team-pm-pic-smoke.mjs && node scripts/public-info-smoke.mjs && node scripts/qc-visit-route-smoke.mjs && node scripts/site-manager-smoke.mjs && node scripts/performance-smoke.mjs && node scripts/email-notification-smoke.mjs && node scripts/qc-konfirmasi-smoke.mjs && node scripts/pwa-smoke.mjs && node scripts/report-range-smoke.mjs && node scripts/finance-smoke.mjs && node scripts/directory-smoke.mjs && node scripts/qc-archive-smoke.mjs && node scripts/finance-import-smoke.mjs && node scripts/sipatuo-sso-smoke.mjs",
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "npm run build && npm run migrate:remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

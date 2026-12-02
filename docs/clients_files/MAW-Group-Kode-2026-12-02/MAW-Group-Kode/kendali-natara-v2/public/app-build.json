@@ -1,0 +1,10 @@
+{
+  "builtAt": "2026-09-18T02:10:33.540Z",
+  "appVersion": "APP-V2.9",
+  "frontend": "KENDALI existing UI + source extension layer",
+  "backend": "Cloudflare Worker",
+  "database": "D1",
+  "files": "R2",
+  "auth": "Username + password KENDALI (sesi Worker)",
+  "singleDeploy": true
+}

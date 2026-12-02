@@ -1,0 +1,27 @@
+import { buatTiket } from '/home/claude/sipatuo/src/lib/sso.js';
+const B = 'KUNCI-UJI-LOKAL-GANTI', K = 'KUNCI-UJI-LOKAL-GANTI';
+let lulus = 0, gagal = 0;
+const cek = (n, c, i = '') => { if (c) { lulus++; console.log('✔', n); } else { gagal++; console.log('✘', n, String(i).slice(0, 300)); } };
+const get = (p, cookie) => fetch(B + p, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+
+const t1 = await buatTiket(K, { unit: 'NK', username: 'budi.sm', nama: 'Budi' });
+let r = await get('/sso?t=' + encodeURIComponent(t1));
+const ck = (r.headers.get('set-cookie') || '').split(';')[0];
+cek('Tiket sah → 302 ke / dengan sesi', r.status === 302 && r.headers.get('location') === '/' && ck.startsWith('kendali_session='), r.status);
+r = await get('/api/auth/me', ck); const me = await r.json();
+cek('Sesi aktif sebagai Budi.SM (huruf besar/kecil diabaikan)', me.ok && me.username === 'Budi.SM', JSON.stringify(me).slice(0, 200));
+r = await get('/sso?t=' + encodeURIComponent(t1));
+cek('Tiket dipakai ulang ditolak', r.status === 400 && (await r.text()).includes('sudah pernah dipakai'));
+r = await get('/sso?t=' + encodeURIComponent(await buatTiket(K, { unit: 'NK', username: 'tidakada', nama: 'X' })));
+cek('Username tidak ada → 403, akun tidak dibuat', r.status === 403 && (await r.text()).includes('belum ada di Nara System'));
+r = await get('/sso?t=' + encodeURIComponent(await buatTiket(K, { unit: 'NK', username: 'nonaktif1', nama: 'X' })));
+cek('Akun nonaktif ditolak', r.status === 403);
+r = await get('/sso?t=' + encodeURIComponent(await buatTiket('kunci-salah', { unit: 'NK', username: 'budi.sm', nama: 'B' })));
+cek('Kunci salah ditolak', r.status === 400 && !(r.headers.get('set-cookie') || '').includes('kendali_session=') );
+r = await get('/sso?t=' + encodeURIComponent(await buatTiket(K, { unit: 'BN', username: 'budi.sm', nama: 'B' })));
+cek('Tiket untuk Bangun Nusa ditolak di KENDALI', r.status === 400);
+r = await get('/sso');
+cek('Tanpa tiket ditolak', r.status === 400);
+r = await fetch(B + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'x', password: 'y' }) });
+cek('Login biasa tetap berjalan (401 untuk password salah)', r.status === 401);
+console.log(`\n${lulus} lulus, ${gagal} gagal`);

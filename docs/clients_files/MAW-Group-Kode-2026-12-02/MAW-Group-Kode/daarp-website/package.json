@@ -1,0 +1,16 @@
+{
+  "name": "daarp",
+  "version": "1.0.0",
+  "description": "Website DAARP Architect — grup MAW",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply daarp-db --local",
+    "db:migrate": "wrangler d1 migrations apply daarp-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  }
+}
