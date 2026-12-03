@@ -2,8 +2,9 @@
 
 Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan administrator untuk melihat konsolidasi grup, mengelola identitas/role/posisi/KPI, dan mengorkestrasi workflow lintas unit.
 
-> **Status:** Perencanaan (v1.0). Scaffold kode belum dibuat.
-> Dokumen ini menjelaskan proyek yang akan dibangun, bukan aplikasi yang sudah berjalan.
+> **Status:** Scaffold admin tersedia di `apps/admin` (SvelteKit + demo data). `apps/api`, worker, dan
+> `packages/*` belum di-scaffold. Dokumen ini menjelaskan target arsitektur; bagian yang sudah
+> berjalan ditandai di bawah.
 
 ---
 
@@ -94,14 +95,14 @@ Aturan utama:
 ```text
 command-center/
 ├── apps/
-│   ├── web/          # SvelteKit (UI + SSR)
-│   ├── api/          # ElysiaJS (CC API)
-│   └── worker/       # pg-boss consumer
+│   ├── admin/        # SvelteKit (UI + SSR) — scaffold tersedia; disebut cc-web di dokumen
+│   ├── api/          # ElysiaJS (CC API) — belum di-scaffold
+│   └── worker/       # pg-boss consumer — belum di-scaffold
 ├── packages/
-│   ├── db/           # Prisma schema, migrations, seed, client
-│   ├── contracts/    # schema/tipa API bersama
-│   ├── ui/           # komponen Svelte + tema daisyUI
-│   └── config/       # tsconfig, biome, env schema
+│   ├── db/           # Prisma schema, migrations, seed, client (belum di-scaffold)
+│   ├── contracts/    # schema/tipa API bersama (belum di-scaffold)
+│   ├── ui/           # komponen Svelte + tema daisyUI (belum di-scaffold)
+│   └── config/       # tsconfig, biome, env schema (belum di-scaffold)
 ├── infra/
 │   ├── compose.dev.yml
 │   ├── compose.prod.yml
@@ -124,7 +125,7 @@ command-center/
 **Aturan workspace:**
 
 - Satu `bun.lock` di root; tidak ada lockfile per aplikasi.
-- `apps/web` tidak mengimpor Prisma langsung; data diambil lewat `cc-api`.
+- `apps/admin` tidak mengimpor Prisma langsung; data diambil lewat `cc-api`.
 - `apps/api` dan `apps/worker` boleh mengimpor `packages/db` dan `packages/contracts`.
 - `packages/contracts` tidak boleh mengimpor kode dari `apps/*`.
 
@@ -145,7 +146,8 @@ command-center/
 
 ## 6. Menjalankan proyek
 
-> Perintah di bawah adalah target setelah scaffold dibuat. Saat ini repositori masih berisi dokumen perencanaan.
+> Perintah 1–3 dan 8 sudah berlaku untuk scaffold `apps/admin`. Langkah yang bergantung pada
+> `apps/api`/`packages/db` (Better Auth, Prisma, migrasi, seed) menyusul.
 
 ```bash
 # 1. Install dependency

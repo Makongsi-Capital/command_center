@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MAW Group Command Center">
+  <rect width="64" height="64" rx="14" fill="#17323C"/>
+  <path d="M12 44V22h5.2l7.1 11.4L31.4 22h5.2v22h-5.1V31.6l-6.1 9.6h-2.2l-6.1-9.6V44H12Z" fill="#E6EBDF"/>
+  <path d="M40 22h5.4l3.1 12.2L51.6 22H57l-6.1 22h-4.7L40 22Z" fill="#B85A16"/>
+</svg>

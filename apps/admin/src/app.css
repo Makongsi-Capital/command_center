@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+@plugin "daisyui" {
+  themes: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "maw";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #ffffff;
+  --color-base-200: #f5f6f2;
+  --color-base-300: #e3e8e0;
+  --color-base-content: #21353d;
+  --color-primary: #1f4e58;
+  --color-primary-content: #ffffff;
+  --color-secondary: #e6ebdf;
+  --color-secondary-content: #21353d;
+  --color-accent: #b85a16;
+  --color-accent-content: #ffffff;
+  --color-neutral: #17323c;
+  --color-neutral-content: #e8eeee;
+  --color-info: #1f4a7a;
+  --color-info-content: #ffffff;
+  --color-success: #2f6b4f;
+  --color-success-content: #ffffff;
+  --color-warning: #8a5a00;
+  --color-warning-content: #ffffff;
+  --color-error: #a23b2a;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 0.875rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "maw-dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: dark;
+
+  --color-base-100: #10262e;
+  --color-base-200: #0c1e25;
+  --color-base-300: #1b3a44;
+  --color-base-content: #e6eeee;
+  --color-primary: #6fa8a3;
+  --color-primary-content: #0b1c22;
+  --color-secondary: #2a4a52;
+  --color-secondary-content: #e6eeee;
+  --color-accent: #d97742;
+  --color-accent-content: #1a0e06;
+  --color-neutral: #17323c;
+  --color-neutral-content: #e6eeee;
+  --color-info: #7cb4ff;
+  --color-info-content: #081a2c;
+  --color-success: #61c99b;
+  --color-success-content: #04160d;
+  --color-warning: #e0b050;
+  --color-warning-content: #1d1403;
+  --color-error: #fa7777;
+  --color-error-content: #210707;
+
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 0.875rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: Manrope, "DM Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-maw-sidebar: #17323c;
+  --color-maw-sidebar-active: #28505c;
+  --color-maw-sidebar-ink: #c9d6d6;
+  --color-maw-sage: #e6ebdf;
+  --color-maw-ink: #21353d;
+}
+
+@custom-variant dark (&:where([data-theme="maw-dark"], [data-theme="maw-dark"] *));
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+}
+
+@utility page-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 90rem;
+  padding-inline: 1rem;
+  padding-block: 1.5rem;
+
+  @media (min-width: 768px) {
+    padding-inline: 2rem;
+    padding-block: 2rem;
+  }
+}
