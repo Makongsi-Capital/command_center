@@ -12,7 +12,7 @@
 Browser
    │ HTTPS
    ▼
-cc-web (SvelteKit + Bun, adapter-node)
+cc-web (SvelteKit + Bun, adapter-bun)
    │  /api/* proxy + SSR fetch
    ▼
 cc-api (ElysiaJS + Bun)

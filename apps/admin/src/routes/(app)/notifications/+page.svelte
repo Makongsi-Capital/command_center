@@ -1,11 +1,12 @@
 <script lang="ts">
-  import DemoNotice from '$lib/components/DemoNotice.svelte';
-  import EmptyState from '$lib/components/EmptyState.svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import PageHeader from '$lib/components/PageHeader.svelte';
-  import Panel from '$lib/components/Panel.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { relativeTime } from '$lib/utils/format';
+  import DemoNotice from '#lib/components/DemoNotice.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import type { IconName } from '#lib/icons.ts';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Panel from '#lib/components/Panel.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { relativeTime } from '#lib/utils/format.ts';
 
   let { data } = $props();
 
@@ -16,7 +17,7 @@
   );
   const unread = $derived(notifications.filter((notification) => !notification.read_at));
 
-  const iconMap: Record<string, string> = {
+  const iconMap: Record<string, IconName> = {
     'integration.error': 'lucide:plug-zap',
     'request.updated': 'lucide:inbox',
     'kpi.verify': 'lucide:target',

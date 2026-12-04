@@ -1,7 +1,7 @@
 # @cc/admin — Command Center Admin
 
-Frontend **cc-web** pada arsitektur Command Center: SvelteKit 2 + Svelte 5, Tailwind CSS 4,
-daisyUI 5, Iconify, dan adapter-node. Aplikasi ini hanya menyajikan UI dan SSR; data diambil dari
+Frontend **cc-web** pada arsitektur Command Center: SvelteKit 3 + Svelte 5, Tailwind CSS 4,
+daisyUI 5, Iconify (`@iconify/tailwind4`), dan adapter-bun. Aplikasi ini hanya menyajikan UI dan SSR; data diambil dari
 `cc-api` melalui server load. Browser tidak pernah memanggil `cc-api` langsung.
 
 ## Menjalankan
@@ -23,7 +23,7 @@ flag tersebut sebelum menguji integrasi nyata.
 
 | Variabel | Fungsi |
 |---|---|
-| `ORIGIN` | Origin publik admin (dipakai adapter-node). |
+| `ORIGIN` | Origin publik admin (dipakai adapter-bun). |
 | `API_INTERNAL_URL` | Alamat internal `cc-api`, dipanggil dari server SvelteKit. |
 | `USE_DEMO_DATA` | `true` → halaman memakai `src/lib/server/demo.ts` tanpa memanggil API. |
 | `DEV_AUTH_BYPASS` | `true` → sesi demo dipakai bila `cc-api` tidak tersedia. **Wajib `false` di produksi.** |
@@ -35,9 +35,11 @@ apps/admin/
 ├── src/
 │   ├── app.css                  # Tailwind + tema daisyUI "maw" & "maw-dark"
 │   ├── app.html                 # shell HTML, preload font, tema awal
+│   ├── env.ts                   # definisi env var untuk $app/env/private
 │   ├── hooks.server.ts          # request id + resolusi sesi
 │   ├── lib/
 │   │   ├── components/          # sidebar, topbar, panel, badge, table, dll.
+│   │   ├── icons.ts             # peta nama ikon lucide → kelas @iconify/tailwind4
 │   │   ├── nav.ts               # konfigurasi navigasi
 │   │   ├── types.ts             # DTO sementara (nanti pindah ke @cc/contracts)
 │   │   ├── server/
@@ -51,6 +53,10 @@ apps/admin/
 │       └── (app)/               # shell ber-sidebar + seluruh modul
 └── static/
 ```
+
+Konfigurasi SvelteKit (adapter, direktori `.env`) ada di `vite.config.ts` melalui plugin
+`sveltekit()`; SvelteKit 3 tidak lagi memakai `svelte.config.js`. Import dari `src/lib` memakai
+subpath import `#lib/*` yang dideklarasikan di `package.json`.
 
 ## Peta rute
 
@@ -83,7 +89,7 @@ apps/admin/
 | Perintah | Fungsi |
 |---|---|
 | `bun run dev` | Vite dev server (port 5173) |
-| `bun run build` | Build adapter-node |
+| `bun run build` | Build adapter-bun (`bun ./build` untuk menjalankan) |
 | `bun run check` | `svelte-kit sync` + `svelte-check` |
 | `bun run lint` (root) | Biome check |
 

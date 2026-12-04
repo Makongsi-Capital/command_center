@@ -1,6 +1,6 @@
 <script lang="ts">
-  import AppSidebar from '$lib/components/AppSidebar.svelte';
-  import AppTopbar from '$lib/components/AppTopbar.svelte';
+  import AppSidebar from '#lib/components/AppSidebar.svelte';
+  import AppTopbar from '#lib/components/AppTopbar.svelte';
 
   let { data, children } = $props();
 </script>

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import type { SessionUser } from '$lib/types';
-  import { initials } from '$lib/utils/format';
+  import type { SessionUser } from '#lib/types.ts';
+  import { initials } from '#lib/utils/format.ts';
   import Icon from './Icon.svelte';
 
   let {

@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
-import { apiPost, fetchOrDemo } from '$lib/server/api';
-import { demoIntegrations } from '$lib/server/demo';
-import { isDemoMode } from '$lib/server/session';
+import { apiPost, fetchOrDemo } from '#lib/server/api.ts';
+import { demoIntegrations } from '#lib/server/demo.ts';
+import { isDemoMode } from '#lib/server/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import DemoNotice from '$lib/components/DemoNotice.svelte';
-  import PageHeader from '$lib/components/PageHeader.svelte';
-  import Panel from '$lib/components/Panel.svelte';
-  import StatCard from '$lib/components/StatCard.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import Table from '$lib/components/Table.svelte';
-  import { formatIdr, formatNumber, formatPercent, relativeTime } from '$lib/utils/format';
+  import DemoNotice from '#lib/components/DemoNotice.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Panel from '#lib/components/Panel.svelte';
+  import StatCard from '#lib/components/StatCard.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Table from '#lib/components/Table.svelte';
+  import { formatIdr, formatNumber, formatPercent, relativeTime } from '#lib/utils/format.ts';
 
   let { data } = $props();
 

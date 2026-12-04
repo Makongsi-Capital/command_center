@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import type { IconName } from '#lib/icons.ts';
 
   let {
     label,
@@ -12,7 +13,7 @@
     label: string;
     value: string;
     hint?: string;
-    icon: string;
+    icon: IconName;
     tone?: 'default' | 'positive' | 'warning' | 'critical';
     trend?: string;
   } = $props();

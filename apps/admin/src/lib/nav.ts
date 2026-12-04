@@ -1,7 +1,9 @@
+import type { IconName } from '#lib/icons.ts';
+
 export interface NavItem {
   href: string;
   label: string;
-  icon: string;
+  icon: IconName;
   badge?: 'notifications' | 'requests';
   /** Tandai aktif juga untuk rute turunan (mis. /units/[code]). */
   deep?: boolean;

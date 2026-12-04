@@ -63,10 +63,10 @@ Aturan utama:
 |---|---|
 | Runtime | **Bun** 1.3+ |
 | Bahasa | **TypeScript** 5.9+ |
-| Frontend | **SvelteKit** 2.x + Svelte 5 |
+| Frontend | **SvelteKit** 3.x + Svelte 5 |
 | Styling | **Tailwind CSS** 4.x |
 | Komponen | **daisyUI** 5.x |
-| Ikon | **Iconify** + `@iconify/svelte` |
+| Ikon | **Iconify** + `@iconify/tailwind4` (`@iconify/json`) |
 | API | **ElysiaJS** 1.4+ |
 | ORM | **Prisma 7** (`prisma-client` generator + `@prisma/adapter-pg`) |
 | Tipe bersama | **Prisma generated types** + `@cc/types` + `@cc/contracts` (frontend hanya `import type`) |
@@ -85,7 +85,7 @@ Aturan utama:
 
 - **Prisma 7** memakai ESM, generator `prisma-client` dengan `output` wajib, serta driver adapter `@prisma/adapter-pg`. Konfigurasi CLI ada di `prisma.config.ts`.
 - **PostgreSQL 18** memakai volume `/var/lib/postgresql`, bukan `/var/lib/postgresql/data`.
-- **SvelteKit** memakai `@sveltejs/adapter-node`; server dijalankan dengan Bun (`bun build/index.js`). Adapter Bun komunitas sudah diarsipkan. Gunakan `bun --bun run dev`/`build` agar CLI Vite berjalan di Bun, bukan Node.
+- **SvelteKit** memakai `@sveltejs/adapter-bun` (resmi, bagian dari repo `sveltejs/kit`); server dijalankan dengan Bun (`bun ./build`). Gunakan `bun --bun run dev`/`build` agar CLI Vite berjalan di Bun, bukan Node. Sejak SvelteKit 3 konfigurasi proyek ada di `vite.config.ts` (bukan `svelte.config.js`), dan import dari `src/lib` memakai subpath import `#lib/*`.
 - **ElysiaJS** dioptimalkan untuk Bun; OpenAPI dihasilkan dari schema TypeBox.
 
 ---

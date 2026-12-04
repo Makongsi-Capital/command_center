@@ -1,5 +1,5 @@
-import { fetchOrDemo } from '$lib/server/api';
-import { demoProjects } from '$lib/server/demo';
+import { fetchOrDemo } from '#lib/server/api.ts';
+import { demoProjects } from '#lib/server/demo.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {

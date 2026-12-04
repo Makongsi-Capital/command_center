@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
-import { demoNotifications, demoRequests } from '$lib/server/demo';
+import { demoNotifications, demoRequests } from '#lib/server/demo.ts';
+import { USE_DEMO_DATA } from '$app/env/private';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = ({ locals, url }) => {
@@ -8,7 +8,7 @@ export const load: LayoutServerLoad = ({ locals, url }) => {
     redirect(303, `/login?redirectTo=${encodeURIComponent(url.pathname + url.search)}`);
   }
 
-  const demoMode = env.USE_DEMO_DATA === 'true';
+  const demoMode = USE_DEMO_DATA;
 
   return {
     user: locals.user,

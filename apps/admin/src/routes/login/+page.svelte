@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
 
   let { data } = $props();
 
@@ -29,7 +29,7 @@
         return;
       }
 
-      await goto(data.redirectTo, { invalidateAll: true });
+      await goto(data.redirectTo, { refreshAll: true });
     } catch {
       error = 'cc-api tidak dapat dihubungi. Gunakan mode demo untuk meninjau antarmuka.';
     } finally {
@@ -39,7 +39,7 @@
 
   const enterDemo = async (): Promise<void> => {
     document.cookie = 'cc_demo_signed_out=; path=/; max-age=0';
-    await goto(data.redirectTo, { invalidateAll: true });
+    await goto(data.redirectTo, { refreshAll: true });
   };
 </script>
 

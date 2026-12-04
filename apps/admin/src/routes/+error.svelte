@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import Icon from '$lib/components/Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
 
   const title = $derived(page.status === 404 ? 'Halaman tidak ditemukan' : 'Terjadi kesalahan');
   const message = $derived(

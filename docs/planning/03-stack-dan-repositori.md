@@ -8,12 +8,12 @@
 
 | Lapisan | Teknologi | Versi target | Alasan | Catatan |
 |---|---|---|---|---|
-| Runtime | Bun | 1.3+ | Runtime tunggal untuk install, test, API, dan server SvelteKit | Jalankan `bun build/index.js` untuk adapter-node |
+| Runtime | Bun | 1.3+ | Runtime tunggal untuk install, test, API, dan server SvelteKit | Jalankan `bun ./build` untuk adapter-bun |
 | Bahasa | TypeScript | 5.9+ | Type safety end-to-end | `strict: true`, `moduleResolution: bundler` |
-| Frontend | SvelteKit + Svelte 5 | SvelteKit 2.x | SSR, routing, form actions, ringan | Gunakan runes; adapter-node |
+| Frontend | SvelteKit + Svelte 5 | SvelteKit 3.x | SSR, routing, form actions, ringan | Gunakan runes; adapter-bun |
 | Styling | Tailwind CSS | 4.x | Utility-first, cepat | `@tailwindcss/vite` |
 | Komponen | daisyUI | 5.x | Tema konsisten, komponen siap pakai | Tema MAW kustom |
-| Ikon | Iconify + `@iconify/svelte` | 5.x | Ikon konsisten, tree-shakeable | Pilih 1–2 set ikon |
+| Ikon | Iconify + `@iconify/tailwind4` | 1.x | Ikon konsisten, kelas Tailwind, tanpa runtime JS | Data ikon dari `@iconify/json` |
 | API | ElysiaJS | 1.4+ | Optimized untuk Bun, TypeBox validation | Plugin OpenAPI, CORS, rate limit |
 | ORM | Prisma 7 | 7.x | Type-safe, migrasi, Rust-free client | Wajib driver adapter `@prisma/adapter-pg` |
 | Database | PostgreSQL | 18 | ACID, JSONB, reporting | Volume `/var/lib/postgresql` |
@@ -141,10 +141,10 @@ export const auth = betterAuth({
 
 ### Catatan SvelteKit + Bun
 
-- Gunakan `@sveltejs/adapter-node`; adapter Bun komunitas sudah diarsipkan.
-- Build: `bun --bun run build`; jalankan: `bun build/index.js`.
+- Gunakan `@sveltejs/adapter-bun` (resmi, bagian dari repo `sveltejs/kit`; butuh Bun 1.4+).
+- Build harus berjalan di runtime Bun: `bun --bun run build`; jalankan: `bun ./build`.
 - Gunakan `bun --bun run dev` agar Vite/CLI berjalan dengan runtime Bun, bukan Node.
-- Di produksi, SvelteKit tidak memuat `.env` otomatis; gunakan `--env-file` atau environment container.
+- Di produksi, gunakan environment container; `bun ./build` memuat `.env` dari cwd bila ada.
 - Set `ORIGIN`/`PROTOCOL_HEADER`/`HOST_HEADER` di belakang reverse proxy.
 - Gunakan `+page.server.ts` untuk load data dan form actions; jangan memanggil API langsung dari browser bila memerlukan kredensial.
 
@@ -162,7 +162,7 @@ export const auth = betterAuth({
 |---|---|---|---|
 | Boundary auth | Better Auth sebagai modul di `apps/api`, siap diekstrak ke `apps/auth` | Mengurangi service awal tanpa mengorbankan boundary | OIDC provider untuk BU diekstrak saat fase SSO |
 | Queue | pg-boss di `cc-postgres` | Tidak menambah Redis; cukup untuk volume awal | Pindah ke Redis/BullMQ bila throughput naik |
-| Adapter frontend | `@sveltejs/adapter-node` | Stabil dan resmi | Jalankan output dengan Bun |
+| Adapter frontend | `@sveltejs/adapter-bun` | Adapter resmi, tanpa lapisan Node | Build harus dijalankan dengan Bun |
 | Tipe bersama | Prisma generated types + `@cc/types`/`@cc/contracts` | Tipe DB dan DTO tersedia di luar backend | Frontend wajib `import type`; tidak ada Prisma runtime di browser |
 | Lint/format | Biome | Satu alat, cepat | Ganti bila tim butuh aturan ESLint khusus |
 | Migrasi | Prisma Migrate sebagai job terpisah | Tidak memperlambat/merusak start API | Wajib lock saat deploy |

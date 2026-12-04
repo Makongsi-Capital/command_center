@@ -1,24 +1,19 @@
 <script lang="ts">
-  import Icon from '@iconify/svelte';
+  import { icons, type IconName } from '#lib/icons.ts';
 
   let {
     icon,
     size = 18,
-    class: className = '',
-    strokeWidth
+    class: className = ''
   }: {
-    icon: string;
+    icon: IconName;
     size?: number;
     class?: string;
-    strokeWidth?: number;
   } = $props();
 </script>
 
-<Icon
-  {icon}
-  width={size}
-  height={size}
-  class={className}
+<span
+  class={['inline-block shrink-0', icons[icon], className]}
+  style="width: {size}px; height: {size}px;"
   aria-hidden="true"
-  {...strokeWidth ? { 'stroke-width': strokeWidth } : {}}
-/>
+></span>

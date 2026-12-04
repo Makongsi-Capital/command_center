@@ -49,7 +49,7 @@
 - `+page.server.ts` memanggil `cc-api` melalui API client tipis (`apps/web/src/lib/api.ts`, `fetch`) dengan tipe DTO dari `@cc/contracts` dan cookie sesi.
 - Proxy `/api/*` di `src/routes/api/[...path]/+server.ts` meneruskan cookie dan `set-cookie` Better Auth; browser tidak memanggil `cc-api` langsung.
 - Jangan memanggil API langsung dari browser untuk data sensitif.
-- Gunakan `invalidateAll` setelah mutasi.
+- Gunakan `refreshAll` (SvelteKit 3; pengganti `invalidateAll`) setelah mutasi.
 - Tampilkan `stale since` bila data cache unit gagal.
 
 ---

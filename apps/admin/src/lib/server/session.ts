@@ -1,6 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
-import type { SessionUser } from '$lib/types';
+import type { SessionUser } from '#lib/types.ts';
+import { API_INTERNAL_URL, DEV_AUTH_BYPASS, USE_DEMO_DATA } from '$app/env/private';
 
 export const demoUser: SessionUser = {
   id: 'demo-board-01',
@@ -10,11 +10,11 @@ export const demoUser: SessionUser = {
   units: ['GROUP'],
 };
 
-export const apiBaseUrl = (): string => env.API_INTERNAL_URL ?? 'http://localhost:3000';
+export const apiBaseUrl = (): string => API_INTERNAL_URL;
 
-export const isDemoMode = (): boolean => env.USE_DEMO_DATA === 'true';
+export const isDemoMode = (): boolean => USE_DEMO_DATA;
 
-export const isAuthBypassEnabled = (): boolean => env.DEV_AUTH_BYPASS === 'true';
+export const isAuthBypassEnabled = (): boolean => DEV_AUTH_BYPASS;
 
 interface BetterAuthSession {
   user?: {

@@ -1,4 +1,4 @@
-import { apiBaseUrl } from '$lib/server/session';
+import { apiBaseUrl } from '#lib/server/session.ts';
 import type { RequestHandler } from './$types';
 
 // Proxy tipis ke cc-api agar cookie sesi Better Auth tetap berada di origin admin.

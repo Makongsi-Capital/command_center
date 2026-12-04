@@ -104,7 +104,7 @@ Estimasi dalam person-day (pd), indikatif.
 | R4 | Scope creep ke fitur BU | Proyek melebar | [Non-tujuan di 01](./01-ruang-lingkup-dan-tujuan.md); change request formal |
 | R5 | PostgreSQL 18 volume salah | Data hilang saat recreate | Volume `/var/lib/postgresql`; uji restore |
 | R6 | Prisma 7 breaking changes | Waktu setup bertambah | Ikuti generator `prisma-client`, adapter pg, config |
-| R7 | SvelteKit/Bun adapter | Deployment tidak stabil | adapter-node + uji produksi |
+| R7 | SvelteKit/Bun adapter | Deployment tidak stabil | adapter-bun resmi + uji produksi |
 | R8 | Satu network Docker | Blast radius besar | Resource limit, least privilege, segmentasi egress |
 | R9 | Kinerja reporting | Query lambat | Cache, index, materialized view, read replica |
 | R10 | Keamanan/PII | Kebocoran data | RBAC, redaksi log, audit, penetration test |

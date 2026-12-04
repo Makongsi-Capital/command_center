@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import type { IconName } from '#lib/icons.ts';
 
   let {
     icon = 'lucide:inbox',
@@ -8,7 +9,7 @@
     actionLabel,
     actionHref
   }: {
-    icon?: string;
+    icon?: IconName;
     title: string;
     description?: string;
     actionLabel?: string;

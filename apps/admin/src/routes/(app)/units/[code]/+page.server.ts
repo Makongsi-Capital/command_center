@@ -1,12 +1,12 @@
 import { error } from '@sveltejs/kit';
-import { fetchOrDemo } from '$lib/server/api';
+import { fetchOrDemo } from '#lib/server/api.ts';
 import {
   demoFinance,
   demoIntegrations,
   demoProjects,
   demoRequests,
   demoUnits,
-} from '$lib/server/demo';
+} from '#lib/server/demo.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {

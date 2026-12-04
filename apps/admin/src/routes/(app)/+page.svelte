@@ -1,12 +1,13 @@
 <script lang="ts">
-  import DemoNotice from '$lib/components/DemoNotice.svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import PageHeader from '$lib/components/PageHeader.svelte';
-  import Panel from '$lib/components/Panel.svelte';
-  import StatCard from '$lib/components/StatCard.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import Table from '$lib/components/Table.svelte';
-  import { formatDateTime, formatIdr, formatNumber, relativeTime } from '$lib/utils/format';
+  import DemoNotice from '#lib/components/DemoNotice.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import type { IconName } from '#lib/icons.ts';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Panel from '#lib/components/Panel.svelte';
+  import StatCard from '#lib/components/StatCard.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Table from '#lib/components/Table.svelte';
+  import { formatDateTime, formatIdr, formatNumber, relativeTime } from '#lib/utils/format.ts';
 
   let { data } = $props();
 
@@ -27,7 +28,7 @@
     Math.round((connected / Math.max(summary.units.length, 1)) * 100)
   );
 
-  const severityIcon: Record<string, string> = {
+  const severityIcon: Record<string, IconName> = {
     critical: 'lucide:circle-alert',
     warning: 'lucide:triangle-alert',
     info: 'lucide:info'

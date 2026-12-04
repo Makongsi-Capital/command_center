@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { isDemoMode } from '$lib/server/session';
+import { isDemoMode } from '#lib/server/session.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {

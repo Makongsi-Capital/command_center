@@ -1,5 +1,5 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import type { ApiResult } from '$lib/types';
+import type { ApiResult } from '#lib/types.ts';
 import { apiBaseUrl, isDemoMode } from './session';
 
 export class ApiError extends Error {

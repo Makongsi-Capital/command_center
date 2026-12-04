@@ -14,7 +14,7 @@ import type {
   Role,
   Unit,
   UserRecord,
-} from '$lib/types';
+} from '#lib/types.ts';
 
 const day = 86_400_000;
 const now = Date.now();
