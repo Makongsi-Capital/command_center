@@ -13,7 +13,7 @@
   const pipeline = $derived(
     opportunities
       .filter((item) => !['WON', 'LOST'].includes(item.status))
-      .reduce((sum, item) => sum + item.value, 0)
+      .reduce((sum, item) => sum + item.value, 0),
   );
   const won = $derived(opportunities.filter((item) => item.status === 'WON'));
 </script>
@@ -54,7 +54,7 @@
     label="Rata-rata keyakinan"
     value={formatPercent(
       opportunities.reduce((sum, item) => sum + item.confidence, 0) /
-        Math.max(opportunities.length, 1)
+        Math.max(opportunities.length, 1),
     )}
     hint="confidence"
     icon="lucide:target"
@@ -88,9 +88,14 @@
           <td>
             <div class="flex items-center gap-2">
               <div class="h-1.5 w-20 overflow-hidden rounded-full bg-base-200">
-                <div class="h-full rounded-full bg-primary" style={`width:${opportunity.confidence}%`}></div>
+                <div
+                  class="h-full rounded-full bg-primary"
+                  style={`width:${opportunity.confidence}%`}
+                ></div>
               </div>
-              <span class="text-xs tabular-nums text-base-content/60">{opportunity.confidence}%</span>
+              <span class="text-xs tabular-nums text-base-content/60">
+                {opportunity.confidence}%
+              </span>
             </div>
           </td>
           <td class="text-right tabular-nums">{formatIdr(opportunity.value)}</td>

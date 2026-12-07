@@ -100,7 +100,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
 |---|---|---|
 | `dev` | `bun --bun run --filter '*' dev` | Jalankan web/api/worker dengan Bun |
 | `build` | `bun --bun run --filter '*' build` | Build semua dengan Bun |
-| `lint` | `bunx biome check .` | Lint + format check |
+| `lint` | `bunx eslint .` | Lint |
+| `format` | `bunx prettier --write ...` | Format kode |
+| `format:check` | `bunx prettier --check ...` | Cek format |
 | `typecheck` | `bun run --filter '*' typecheck` | TypeScript |
 | `test` | `bun test` | Unit/integration |
 | `test:e2e` | `bunx playwright test` | E2E |

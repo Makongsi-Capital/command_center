@@ -20,7 +20,7 @@
         entry.entity.toLowerCase().includes(needle) ||
         (entry.unit_code ?? '').toLowerCase().includes(needle)
       );
-    })
+    }),
   );
 </script>
 
@@ -39,7 +39,12 @@
 <div class="mb-4 flex items-center gap-2">
   <label class="input input-sm w-full max-w-sm rounded-field border-base-300 bg-base-100">
     <Icon icon="lucide:search" size={15} class="text-base-content/40" />
-    <input type="search" placeholder="Cari aktor, aksi, entitas, unit…" bind:value={query} aria-label="Cari audit" />
+    <input
+      type="search"
+      placeholder="Cari aktor, aksi, entitas, unit…"
+      bind:value={query}
+      aria-label="Cari audit"
+    />
   </label>
   <p class="ml-auto text-xs text-base-content/55">{entries.length} entri</p>
 </div>
@@ -62,7 +67,9 @@
         <tr>
           <td class="whitespace-nowrap text-xs">
             <span class="font-medium">{formatDateTime(entry.created_at)}</span>
-            <span class="block text-[10.5px] text-base-content/40">{relativeTime(entry.created_at)}</span>
+            <span class="block text-[10.5px] text-base-content/40">
+              {relativeTime(entry.created_at)}
+            </span>
           </td>
           <td class="text-xs font-medium">{entry.actor}</td>
           <td>
@@ -70,7 +77,9 @@
           </td>
           <td class="text-xs">
             {entry.entity}
-            <span class="block font-mono text-[10.5px] text-base-content/40">{entry.entity_id}</span>
+            <span class="block font-mono text-[10.5px] text-base-content/40">
+              {entry.entity_id}
+            </span>
           </td>
           <td class="text-xs">{entry.unit_code ?? 'GROUP'}</td>
           <td class="font-mono text-[10.5px] text-base-content/50">{entry.request_id}</td>

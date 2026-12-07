@@ -22,7 +22,12 @@
   description="Kelola akun Better Auth, role grup, dan akses unit. Perubahan sensitif diaudit."
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-primary btn-sm" disabled title="Tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-primary btn-sm"
+      disabled
+      title="Tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:user-plus" size={15} />
       Tambah pengguna
     </button>
@@ -100,7 +105,9 @@
         </div>
         <div class="mt-2 flex flex-wrap gap-1">
           {#each role.permissions as permission}
-            <span class="rounded bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-base-content/60">
+            <span
+              class="rounded bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-base-content/60"
+            >
               {permission}
             </span>
           {/each}

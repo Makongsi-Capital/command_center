@@ -103,7 +103,7 @@ command-center/
 │   ├── db/           # Prisma 7: schema, migrations, seed, client (tersedia)
 │   ├── contracts/    # DTO bersama untuk cc-api dan cc-web, type-only (tersedia)
 │   ├── ui/           # komponen Svelte + tema daisyUI (belum di-scaffold)
-│   └── config/       # tsconfig, biome, env schema (belum di-scaffold)
+│   └── config/       # tsconfig, eslint/prettier, env schema (belum di-scaffold)
 ├── infra/
 │   ├── compose.dev.yml  # PostgreSQL 18 development (tersedia)
 │   ├── compose.prod.yml # belum di-scaffold
@@ -180,7 +180,9 @@ Buka `http://localhost:5173`. Admin membaca data dari `cc-api` (`USE_DEMO_DATA=f
 | `bun run dev` | Jalankan admin + cc-api (Bun watch) |
 | `bun run dev:api` | Jalankan cc-api saja (port 3000) |
 | `bun run build` | Build admin dengan Bun |
-| `bun run lint` | Biome check |
+| `bun run lint` | ESLint |
+| `bun run format` | Prettier (write) |
+| `bun run format:check` | Prettier check |
 | `bun run typecheck` | TypeScript check seluruh workspace |
 | `bun test` | Unit test cc-api |
 | `bun run --filter @cc/api test` | Test scaffold cc-api |

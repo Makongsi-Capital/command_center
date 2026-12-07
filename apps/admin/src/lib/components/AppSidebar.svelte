@@ -5,7 +5,7 @@
 
   let {
     notificationCount = 0,
-    requestCount = 0
+    requestCount = 0,
   }: { notificationCount?: number; requestCount?: number } = $props();
 
   const isActive = (href: string, deep = false): boolean => {
@@ -28,7 +28,9 @@
       MAW
     </span>
     <span class="leading-tight">
-      <b class="block font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-white">
+      <b
+        class="block font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-white"
+      >
         Command Center
       </b>
       <small class="mt-0.5 block text-[9px] uppercase tracking-[0.22em] text-white/40">

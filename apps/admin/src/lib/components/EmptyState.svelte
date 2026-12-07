@@ -7,7 +7,7 @@
     title,
     description = '',
     actionLabel,
-    actionHref
+    actionHref,
   }: {
     icon?: IconName;
     title: string;

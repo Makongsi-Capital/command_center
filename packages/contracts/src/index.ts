@@ -106,13 +106,7 @@ export interface Project {
 }
 
 export type RequestStatus =
-  | 'DRAFT'
-  | 'SUBMITTED'
-  | 'ACCEPTED'
-  | 'IN_PROGRESS'
-  | 'DELIVERED'
-  | 'CLOSED'
-  | 'REJECTED';
+  'DRAFT' | 'SUBMITTED' | 'ACCEPTED' | 'IN_PROGRESS' | 'DELIVERED' | 'CLOSED' | 'REJECTED';
 
 export interface RequestEvent {
   id: string;

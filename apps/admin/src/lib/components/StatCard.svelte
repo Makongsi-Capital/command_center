@@ -8,7 +8,7 @@
     hint,
     icon,
     tone = 'default',
-    trend
+    trend,
   }: {
     label: string;
     value: string;
@@ -22,7 +22,7 @@
     default: 'bg-primary/10 text-primary',
     positive: 'bg-success/10 text-success',
     warning: 'bg-warning/10 text-warning',
-    critical: 'bg-error/10 text-error'
+    critical: 'bg-error/10 text-error',
   };
 </script>
 

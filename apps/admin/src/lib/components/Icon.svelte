@@ -4,7 +4,7 @@
   let {
     icon,
     size = 18,
-    class: className = ''
+    class: className = '',
   }: {
     icon: IconName;
     size?: number;

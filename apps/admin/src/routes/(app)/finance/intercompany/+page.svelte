@@ -13,13 +13,11 @@
   const outstanding = $derived(
     invoices
       .filter((invoice) => ['SENT', 'PARTIAL'].includes(invoice.status))
-      .reduce((sum, invoice) => sum + invoice.amount, 0)
+      .reduce((sum, invoice) => sum + invoice.amount, 0),
   );
-  const disputed = $derived(
-    invoices.filter((invoice) => invoice.status === 'DISPUTED')
-  );
+  const disputed = $derived(invoices.filter((invoice) => invoice.status === 'DISPUTED'));
   const difference = $derived(
-    invoices.reduce((sum, invoice) => sum + Math.abs(invoice.difference), 0)
+    invoices.reduce((sum, invoice) => sum + Math.abs(invoice.difference), 0),
   );
 </script>
 

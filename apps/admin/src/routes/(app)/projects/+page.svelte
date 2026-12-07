@@ -16,16 +16,16 @@
     'PLANNING',
     'ACTIVE',
     'ON_HOLD',
-    'COMPLETED'
+    'COMPLETED',
   ];
 
   const filtered = $derived(
-    data.projects.data.filter((project) => status === 'ALL' || project.status === status)
+    data.projects.data.filter((project) => status === 'ALL' || project.status === status),
   );
   const activeValue = $derived(
     data.projects.data
       .filter((project) => project.status === 'ACTIVE')
-      .reduce((sum, project) => sum + project.contract_value, 0)
+      .reduce((sum, project) => sum + project.contract_value, 0),
   );
 </script>
 
@@ -63,7 +63,9 @@
   />
   <StatCard
     label="Perlu perhatian"
-    value={formatNumber(data.projects.data.filter((project) => project.status === 'ON_HOLD').length)}
+    value={formatNumber(
+      data.projects.data.filter((project) => project.status === 'ON_HOLD').length,
+    )}
     hint="proyek on hold"
     icon="lucide:pause-circle"
     tone="warning"
@@ -77,7 +79,9 @@
     aria-label="Filter status proyek"
   >
     {#each statuses as option}
-      <option value={option}>{option === 'ALL' ? 'Semua status' : option.replaceAll('_', ' ')}</option>
+      <option value={option}>
+        {option === 'ALL' ? 'Semua status' : option.replaceAll('_', ' ')}
+      </option>
     {/each}
   </select>
   <p class="ml-auto text-xs text-base-content/55">{filtered.length} proyek</p>
@@ -109,7 +113,11 @@
           <td>
             <div class="flex flex-wrap gap-1">
               {#each project.units as code}
-                <span class="badge badge-xs {code === project.owner_unit ? 'badge-primary badge-soft' : 'badge-ghost'}">
+                <span
+                  class="badge badge-xs {code === project.owner_unit
+                    ? 'badge-primary badge-soft'
+                    : 'badge-ghost'}"
+                >
                   {code}
                 </span>
               {/each}
@@ -119,7 +127,10 @@
           <td>
             <div class="flex items-center gap-2">
               <div class="h-1.5 w-24 overflow-hidden rounded-full bg-base-200">
-                <div class="h-full rounded-full bg-primary" style={`width:${project.progress}%`}></div>
+                <div
+                  class="h-full rounded-full bg-primary"
+                  style={`width:${project.progress}%`}
+                ></div>
               </div>
               <span class="text-xs tabular-nums text-base-content/60">{project.progress}%</span>
             </div>

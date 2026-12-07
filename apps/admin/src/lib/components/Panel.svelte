@@ -7,7 +7,7 @@
     actions,
     children,
     padded = true,
-    class: className = ''
+    class: className = '',
   }: {
     title?: string;
     description?: string;
@@ -18,7 +18,9 @@
   } = $props();
 </script>
 
-<section class="overflow-hidden rounded-box {className} border border-base-300 bg-base-100 shadow-[0_1px_2px_rgba(23,50,60,0.04)]">
+<section
+  class="overflow-hidden rounded-box {className} border border-base-300 bg-base-100 shadow-[0_1px_2px_rgba(23,50,60,0.04)]"
+>
   {#if title}
     <header
       class="flex flex-wrap items-center justify-between gap-3 border-b border-base-300/70 px-4 py-3 md:px-5"

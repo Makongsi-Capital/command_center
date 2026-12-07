@@ -20,7 +20,7 @@
     'CONFORMANT',
     'PENDING',
     'UNREGISTERED',
-    'SUSPENDED'
+    'SUSPENDED',
   ];
 
   const filtered = $derived(
@@ -33,11 +33,12 @@
         unit.code.toLowerCase().includes(needle) ||
         unit.type.toLowerCase().includes(needle);
       return matchesStatus && matchesQuery;
-    })
+    }),
   );
 
   const healthy = $derived(
-    data.units.data.filter((unit) => unit.status === 'ACTIVE' || unit.status === 'CONFORMANT').length
+    data.units.data.filter((unit) => unit.status === 'ACTIVE' || unit.status === 'CONFORMANT')
+      .length,
   );
 </script>
 

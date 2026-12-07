@@ -25,7 +25,7 @@
 | Metrik | prom-client | 15.x | Metrik Prometheus | `/metrics` internal |
 | Testing | `bun test`, Vitest, Playwright, k6 | — | Unit, komponen, E2E, beban | Postgres 18 via Testcontainers |
 | Tipe bersama | **Prisma generated types** + `@cc/types` + `@cc/contracts` | — | Tipe DB dan DTO dipakai frontend & backend | Frontend hanya `import type`; tanpa Prisma runtime |
-| Lint/format | Biome + `svelte-check` | — | Cepat, satu alat | Ganti ESLint/Prettier bila tim memilih |
+| Lint/format | ESLint + Prettier + `svelte-check` | — | Familiar, ekosistem plugin Svelte/TS lengkap | Tim memilih ESLint/Prettier untuk familiaritas |
 | Container | Docker + Compose v2 | — | Satu network internal | Tanpa Cloudflare |
 
 > Versi di atas adalah target awal. Versi final dikunci di `package.json`/`bun.lock` saat scaffold dan ditinjau setiap kuartal.
@@ -164,7 +164,7 @@ export const auth = betterAuth({
 | Queue | pg-boss di `cc-postgres` | Tidak menambah Redis; cukup untuk volume awal | Pindah ke Redis/BullMQ bila throughput naik |
 | Adapter frontend | `@sveltejs/adapter-bun` | Adapter resmi, tanpa lapisan Node | Build harus dijalankan dengan Bun |
 | Tipe bersama | Prisma generated types + `@cc/types`/`@cc/contracts` | Tipe DB dan DTO tersedia di luar backend | Frontend wajib `import type`; tidak ada Prisma runtime di browser |
-| Lint/format | Biome | Satu alat, cepat | Ganti bila tim butuh aturan ESLint khusus |
+| Lint/format | ESLint + Prettier | Familiar; aturan Svelte/TS tersedia | Lebih banyak dependency daripada solusi all-in-one |
 | Migrasi | Prisma Migrate sebagai job terpisah | Tidak memperlambat/merusak start API | Wajib lock saat deploy |
 
 ---
@@ -190,7 +190,7 @@ command-center/
 │   ├── contracts/            # TypeBox schemas + tipe DTO API
 │   ├── types/                # type-only re-export Prisma + DTO
 │   ├── ui/                   # komponen Svelte + tema daisyUI
-│   └── config/               # tsconfig, biome, env schema
+│   └── config/               # tsconfig, eslint/prettier, env schema
 ├── infra/
 │   ├── compose.dev.yml
 │   ├── compose.prod.yml

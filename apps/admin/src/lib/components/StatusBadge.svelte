@@ -38,7 +38,7 @@
     INVITED: 'badge-warning',
     info: 'badge-info',
     warning: 'badge-warning',
-    critical: 'badge-error'
+    critical: 'badge-error',
   };
 
   const human = (value: string): string =>

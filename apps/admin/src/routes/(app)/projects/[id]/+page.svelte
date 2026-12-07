@@ -89,7 +89,11 @@
         </p>
         <div class="mt-1.5 flex flex-wrap gap-1.5">
           {#each project.units as code}
-            <span class="badge badge-sm {code === project.owner_unit ? 'badge-primary badge-soft' : 'badge-ghost'}">
+            <span
+              class="badge badge-sm {code === project.owner_unit
+                ? 'badge-primary badge-soft'
+                : 'badge-ghost'}"
+            >
               {code}
             </span>
           {/each}
@@ -111,8 +115,8 @@
         berada di database unit pemilik.
       </p>
       <p>
-        Satu <code class="rounded bg-base-200 px-1 py-0.5 text-[11px]">project_code</code> dipakai
-        untuk menggabungkan progres dari beberapa unit tanpa menduplikasi proyek.
+        Satu <code class="rounded bg-base-200 px-1 py-0.5 text-[11px]">project_code</code> dipakai untuk
+        menggabungkan progres dari beberapa unit tanpa menduplikasi proyek.
       </p>
       <p class="rounded-field bg-base-200/70 p-3 text-[11.5px]">
         Detail anggaran, RAB, dan dokumen kontrak tidak disimpan di Command Center.

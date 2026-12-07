@@ -5,7 +5,7 @@
     title,
     description = '',
     eyebrow = '',
-    actions
+    actions,
   }: {
     title: string;
     description?: string;

@@ -12,8 +12,8 @@
 
   const notifications = $derived(
     [...data.notifications.data].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    )
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    ),
   );
   const unread = $derived(notifications.filter((notification) => !notification.read_at));
 
@@ -22,7 +22,7 @@
     'request.updated': 'lucide:inbox',
     'kpi.verify': 'lucide:target',
     'finance.intercompany': 'lucide:arrow-left-right',
-    'unit.stale': 'lucide:clock-alert'
+    'unit.stale': 'lucide:clock-alert',
   };
 </script>
 
@@ -36,7 +36,12 @@
   description={`${unread.length} belum dibaca dari ${notifications.length} notifikasi.`}
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-outline btn-sm" disabled title="Tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      disabled
+      title="Tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:check-check" size={15} />
       Tandai semua dibaca
     </button>
@@ -65,7 +70,9 @@
             <StatusBadge status={notification.priority} />
           </div>
           <p class="mt-0.5 text-[12px] text-base-content/60">{notification.body}</p>
-          <div class="mt-1 flex items-center gap-3 text-[10.5px] uppercase tracking-[0.08em] text-base-content/40">
+          <div
+            class="mt-1 flex items-center gap-3 text-[10.5px] uppercase tracking-[0.08em] text-base-content/40"
+          >
             <span>{notification.type}</span>
             <span>{relativeTime(notification.created_at)}</span>
           </div>

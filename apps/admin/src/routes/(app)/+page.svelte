@@ -13,31 +13,31 @@
 
   const summary = $derived(data.summary.data);
   const requests = $derived(
-    [...data.requests.data].sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    ).slice(0, 5)
+    [...data.requests.data]
+      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+      .slice(0, 5),
   );
   const demo = $derived(data.summary.demo || data.requests.demo);
   const error = $derived(data.summary.error ?? data.requests.error);
 
   const connected = $derived(
-    summary.units.filter((unit) => unit.status === 'ACTIVE' || unit.status === 'CONFORMANT').length
+    summary.units.filter((unit) => unit.status === 'ACTIVE' || unit.status === 'CONFORMANT').length,
   );
   const stale = $derived(summary.units.filter((unit) => unit.stale_since).length);
   const integrationReadiness = $derived(
-    Math.round((connected / Math.max(summary.units.length, 1)) * 100)
+    Math.round((connected / Math.max(summary.units.length, 1)) * 100),
   );
 
   const severityIcon: Record<string, IconName> = {
     critical: 'lucide:circle-alert',
     warning: 'lucide:triangle-alert',
-    info: 'lucide:info'
+    info: 'lucide:info',
   };
 
   const severityColor: Record<string, string> = {
     critical: 'text-error bg-error/10',
     warning: 'text-warning bg-warning/10',
-    info: 'text-info bg-info/10'
+    info: 'text-info bg-info/10',
   };
 
   const reload = (): void => location.reload();
@@ -93,7 +93,11 @@
 
 <div class="mt-5 grid gap-5 xl:grid-cols-3">
   <div class="space-y-5 xl:col-span-2">
-    <Panel title="Kesehatan unit" description="Status koneksi, kesegaran data, dan kontribusi pendapatan." padded={false}>
+    <Panel
+      title="Kesehatan unit"
+      description="Status koneksi, kesegaran data, dan kontribusi pendapatan."
+      padded={false}
+    >
       <Table>
         <thead>
           <tr>
@@ -108,7 +112,10 @@
           {#each summary.units as unit}
             <tr>
               <td>
-                <a class="font-semibold text-primary hover:underline" href={`/units/${unit.unit_code}`}>
+                <a
+                  class="font-semibold text-primary hover:underline"
+                  href={`/units/${unit.unit_code}`}
+                >
                   {unit.unit_name}
                 </a>
                 <p class="text-[11px] uppercase tracking-[0.08em] text-base-content/45">
@@ -152,13 +159,17 @@
           {#each requests as request}
             <tr>
               <td>
-                <a class="font-semibold text-primary hover:underline" href={`/requests/${request.id}`}>
+                <a
+                  class="font-semibold text-primary hover:underline"
+                  href={`/requests/${request.id}`}
+                >
                   {request.number}
                 </a>
                 <p class="max-w-64 truncate text-xs text-base-content/60">{request.title}</p>
               </td>
               <td class="whitespace-nowrap text-xs">
-                {request.from_unit} <span class="text-base-content/35">→</span> {request.to_unit}
+                {request.from_unit} <span class="text-base-content/35">→</span>
+                {request.to_unit}
               </td>
               <td><StatusBadge status={request.status} /></td>
               <td class="whitespace-nowrap text-right text-xs text-base-content/55">
@@ -176,7 +187,11 @@
       <ul class="space-y-3">
         {#each summary.alerts as alert}
           <li class="flex gap-3">
-            <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-field {severityColor[alert.severity]}">
+            <span
+              class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-field {severityColor[
+                alert.severity
+              ]}"
+            >
               <Icon icon={severityIcon[alert.severity]} size={16} />
             </span>
             <div class="min-w-0">

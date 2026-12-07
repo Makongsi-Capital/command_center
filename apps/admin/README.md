@@ -94,7 +94,9 @@ subpath import `#lib/*` yang dideklarasikan di `package.json`.
 | `bun run dev` | Vite dev server (port 5173) |
 | `bun run build` | Build adapter-bun (`bun ./build` untuk menjalankan) |
 | `bun run check` | `svelte-kit sync` + `svelte-check` |
-| `bun run lint` (root) | Biome check |
+| `bun run lint` (root) | ESLint |
+| `bun run format` (root) | Prettier (write) |
+| `bun run format:check` (root) | Prettier check |
 
 ## Catatan scaffold
 

@@ -7,7 +7,7 @@
     page.error?.message ??
       (page.status === 404
         ? 'Rute yang Anda tuju tidak tersedia di Command Center.'
-        : 'Permintaan gagal diproses. Coba muat ulang halaman.')
+        : 'Permintaan gagal diproses. Coba muat ulang halaman.'),
   );
 </script>
 

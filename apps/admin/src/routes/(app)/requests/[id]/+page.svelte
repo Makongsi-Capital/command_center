@@ -12,8 +12,8 @@
   const request = $derived(data.request);
   const orderedEvents = $derived(
     [...request.events].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    )
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    ),
   );
 </script>
 
@@ -29,7 +29,11 @@
   Semua request
 </a>
 
-<PageHeader eyebrow="Detail request" title={request.title} description={`${request.number} · ${request.type}`}>
+<PageHeader
+  eyebrow="Detail request"
+  title={request.title}
+  description={`${request.number} · ${request.type}`}
+>
   {#snippet actions()}
     <StatusBadge status={request.status} />
     <StatusBadge status={request.priority} />
@@ -110,10 +114,20 @@
 
     <Panel title="Aksi">
       <div class="space-y-2">
-        <button type="button" class="btn btn-primary btn-sm w-full" disabled title="Tersedia setelah cc-api aktif">
+        <button
+          type="button"
+          class="btn btn-primary btn-sm w-full"
+          disabled
+          title="Tersedia setelah cc-api aktif"
+        >
           Ubah status
         </button>
-        <button type="button" class="btn btn-outline btn-sm w-full" disabled title="Tersedia setelah cc-api aktif">
+        <button
+          type="button"
+          class="btn btn-outline btn-sm w-full"
+          disabled
+          title="Tersedia setelah cc-api aktif"
+        >
           Tambah komentar
         </button>
       </div>

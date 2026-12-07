@@ -18,7 +18,7 @@
       const response = await fetch('/api/auth/sign-in/email', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email, password }),
       });
 
       if (!response.ok) {
@@ -65,7 +65,9 @@
         MAW
       </span>
       <div class="leading-tight">
-        <p class="font-display text-sm font-extrabold uppercase tracking-[0.08em]">Command Center</p>
+        <p class="font-display text-sm font-extrabold uppercase tracking-[0.08em]">
+          Command Center
+        </p>
         <p class="text-[10px] uppercase tracking-[0.24em] text-white/40">MAW Group</p>
       </div>
     </div>
@@ -120,7 +122,9 @@
         </div>
       </div>
 
-      <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">Selamat datang</p>
+      <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+        Selamat datang
+      </p>
       <h2 class="mt-1 font-display text-2xl font-extrabold">Masuk ke Command Center</h2>
       <p class="mt-1.5 text-sm text-base-content/60">
         Gunakan akun yang terdaftar di Better Auth untuk mengakses data grup.

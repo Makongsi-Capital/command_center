@@ -20,7 +20,7 @@
         user.email.toLowerCase().includes(needle) ||
         user.units.some((unit) => unit.toLowerCase().includes(needle))
       );
-    })
+    }),
   );
 </script>
 
@@ -34,7 +34,12 @@
   description="Pengguna, role grup, dan unit yang dapat diakses. Otorisasi default deny per aksi."
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-primary btn-sm" disabled title="Undangan tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-primary btn-sm"
+      disabled
+      title="Undangan tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:user-plus" size={15} />
       Undang pengguna
     </button>
@@ -46,7 +51,12 @@
 <div class="mb-4 flex items-center gap-2">
   <label class="input input-sm w-full max-w-xs rounded-field border-base-300 bg-base-100">
     <Icon icon="lucide:search" size={15} class="text-base-content/40" />
-    <input type="search" placeholder="Cari nama, email, unit…" bind:value={query} aria-label="Cari pengguna" />
+    <input
+      type="search"
+      placeholder="Cari nama, email, unit…"
+      bind:value={query}
+      aria-label="Cari pengguna"
+    />
   </label>
   <p class="ml-auto text-xs text-base-content/55">{users.length} pengguna</p>
 </div>
@@ -107,7 +117,9 @@
           </div>
           <div class="mt-1.5 flex flex-wrap gap-1">
             {#each role.permissions as permission}
-              <span class="rounded bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-base-content/60">
+              <span
+                class="rounded bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-base-content/60"
+              >
                 {permission}
               </span>
             {/each}

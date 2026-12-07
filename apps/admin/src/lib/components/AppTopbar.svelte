@@ -8,7 +8,7 @@
   let {
     user,
     demoMode = false,
-    notificationCount = 0
+    notificationCount = 0,
   }: {
     user: SessionUser;
     demoMode?: boolean;
@@ -59,7 +59,9 @@
 
   <div class="hidden min-w-0 flex-1 items-center gap-2 md:flex">
     <div class="relative w-full max-w-md">
-      <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-base-content/40">
+      <span
+        class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-base-content/40"
+      >
         <Icon icon="lucide:search" size={16} />
       </span>
       <input
@@ -76,7 +78,9 @@
 
   <div class="ml-auto flex items-center gap-1.5">
     {#if demoMode}
-      <span class="badge badge-sm badge-ghost hidden text-base-content/60 sm:inline-flex">Data demo</span>
+      <span class="badge badge-sm badge-ghost hidden text-base-content/60 sm:inline-flex">
+        Data demo
+      </span>
     {/if}
 
     <a

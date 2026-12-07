@@ -58,15 +58,15 @@
     icon="lucide:database"
     tone={pending > 0 ? 'warning' : 'default'}
   />
-  <StatCard
-    label="Kontrak"
-    value="v1"
-    hint="BU API standard"
-    icon="lucide:file-json"
-  />
+  <StatCard label="Kontrak" value="v1" hint="BU API standard" icon="lucide:file-json" />
 </div>
 
-<Panel class="mt-5" title="Status per unit" description="Sinkronisasi L1 dan change feed." padded={false}>
+<Panel
+  class="mt-5"
+  title="Status per unit"
+  description="Sinkronisasi L1 dan change feed."
+  padded={false}
+>
   <Table>
     <thead>
       <tr>

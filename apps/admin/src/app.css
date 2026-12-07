@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 @plugin "@iconify/tailwind4";
 
 @plugin "daisyui" {
@@ -6,7 +6,7 @@
 }
 
 @plugin "daisyui/theme" {
-  name: "maw";
+  name: 'maw';
   default: true;
   prefersdark: false;
   color-scheme: light;
@@ -43,7 +43,7 @@
 }
 
 @plugin "daisyui/theme" {
-  name: "maw-dark";
+  name: 'maw-dark';
   default: false;
   prefersdark: true;
   color-scheme: dark;
@@ -80,8 +80,8 @@
 }
 
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: Manrope, "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-display: Manrope, 'DM Sans', ui-sans-serif, system-ui, sans-serif;
 
   --color-maw-sidebar: #17323c;
   --color-maw-sidebar-active: #28505c;

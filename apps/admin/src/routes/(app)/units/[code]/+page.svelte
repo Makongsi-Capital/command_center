@@ -14,7 +14,7 @@
   const integration = $derived(data.integration);
   const finance = $derived(data.finance);
   const margin = $derived(
-    finance && finance.revenue > 0 ? ((finance.revenue - finance.cost) / finance.revenue) * 100 : 0
+    finance && finance.revenue > 0 ? ((finance.revenue - finance.cost) / finance.revenue) * 100 : 0,
   );
 </script>
 

@@ -23,7 +23,12 @@
   description={`Periode ${finance.period}. Transaksi antar unit dieliminasi sebelum konsolidasi.`}
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-outline btn-sm" disabled title="Ekspor tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      disabled
+      title="Ekspor tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:download" size={15} />
       Ekspor
     </button>
@@ -97,10 +102,14 @@
             </div>
           </td>
           <td class="text-right tabular-nums">{formatIdr(row.revenue)}</td>
-          <td class="text-right tabular-nums text-base-content/60">{formatIdr(row.intercompany)}</td>
+          <td class="text-right tabular-nums text-base-content/60">
+            {formatIdr(row.intercompany)}
+          </td>
           <td class="text-right tabular-nums text-base-content/60">{formatIdr(row.cost)}</td>
           <td class="text-right tabular-nums">
-            <span class:text-error={margin < 0} class:font-semibold={true}>{formatPercent(margin)}</span>
+            <span class:text-error={margin < 0} class:font-semibold={true}>
+              {formatPercent(margin)}
+            </span>
           </td>
         </tr>
       {/each}

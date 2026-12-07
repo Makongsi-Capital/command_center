@@ -11,13 +11,11 @@
   let { data } = $props();
 
   const definitions = $derived(data.definitions.data);
-  const scores = $derived(
-    [...data.scores.data].sort((a, b) => b.score - a.score)
-  );
+  const scores = $derived([...data.scores.data].sort((a, b) => b.score - a.score));
   const totalWeight = $derived(definitions.reduce((sum, item) => sum + item.weight, 0));
   const pendingVerification = $derived(scores.filter((row) => !row.verified).length);
   const averageScore = $derived(
-    scores.reduce((sum, row) => sum + row.score, 0) / Math.max(scores.length, 1)
+    scores.reduce((sum, row) => sum + row.score, 0) / Math.max(scores.length, 1),
   );
 </script>
 
@@ -31,14 +29,22 @@
   description="Definisi KPI berbobot, skor per periode, dan actual yang menunggu verifikasi."
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-outline btn-sm" disabled title="Input actual tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      disabled
+      title="Input actual tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:plus" size={15} />
       Input actual
     </button>
   {/snippet}
 </PageHeader>
 
-<DemoNotice demo={data.definitions.demo || data.scores.demo} error={data.definitions.error ?? data.scores.error} />
+<DemoNotice
+  demo={data.definitions.demo || data.scores.demo}
+  error={data.definitions.error ?? data.scores.error}
+/>
 
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
   <StatCard
@@ -73,7 +79,9 @@
 {#if totalWeight !== 100}
   <div class="alert alert-warning mt-5 rounded-box text-sm">
     <Icon icon="lucide:scale" size={17} />
-    <span>Total bobot KPI {formatPercent(totalWeight)} — seharusnya 100% sebelum periode dikunci.</span>
+    <span>
+      Total bobot KPI {formatPercent(totalWeight)} — seharusnya 100% sebelum periode dikunci.
+    </span>
   </div>
 {/if}
 
@@ -111,7 +119,11 @@
     </Table>
   </Panel>
 
-  <Panel title="Definisi KPI" description="Formula dan sumber data setiap indikator." padded={false}>
+  <Panel
+    title="Definisi KPI"
+    description="Formula dan sumber data setiap indikator."
+    padded={false}
+  >
     <Table>
       <thead>
         <tr>
@@ -131,14 +143,21 @@
               </p>
             </td>
             <td class="whitespace-nowrap text-xs">
-              {definition.target} {definition.unit}
+              {definition.target}
+              {definition.unit}
               <span class="block text-[10px] text-base-content/40">
-                {definition.direction === 'HIGHER_IS_BETTER' ? 'lebih tinggi lebih baik' : 'lebih rendah lebih baik'}
+                {definition.direction === 'HIGHER_IS_BETTER'
+                  ? 'lebih tinggi lebih baik'
+                  : 'lebih rendah lebih baik'}
               </span>
             </td>
             <td class="text-right tabular-nums">{definition.weight}%</td>
             <td>
-              <span class="badge badge-xs {definition.source_type === 'BU_API' ? 'badge-info' : 'badge-ghost'}">
+              <span
+                class="badge badge-xs {definition.source_type === 'BU_API'
+                  ? 'badge-info'
+                  : 'badge-ghost'}"
+              >
                 {definition.source_type === 'BU_API' ? 'BU API' : 'Manual'}
               </span>
             </td>

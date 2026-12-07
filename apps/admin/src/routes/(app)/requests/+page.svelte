@@ -20,7 +20,7 @@
     'IN_PROGRESS',
     'DELIVERED',
     'CLOSED',
-    'REJECTED'
+    'REJECTED',
   ];
   const types: Array<'ALL' | CrossUnitRequest['type']> = [
     'ALL',
@@ -30,18 +30,18 @@
     'DESIGN',
     'RND',
     'PAYMENT',
-    'GENERAL'
+    'GENERAL',
   ];
 
   const filtered = $derived(
     data.requests.data.filter(
       (request) =>
         (status === 'ALL' || request.status === status) &&
-        (type === 'ALL' || request.type === type)
-    )
+        (type === 'ALL' || request.type === type),
+    ),
   );
   const open = $derived(
-    data.requests.data.filter((request) => !['CLOSED', 'REJECTED'].includes(request.status))
+    data.requests.data.filter((request) => !['CLOSED', 'REJECTED'].includes(request.status)),
   );
 </script>
 
@@ -76,7 +76,9 @@
     aria-label="Filter status"
   >
     {#each statuses as option}
-      <option value={option}>{option === 'ALL' ? 'Semua status' : option.replaceAll('_', ' ')}</option>
+      <option value={option}>
+        {option === 'ALL' ? 'Semua status' : option.replaceAll('_', ' ')}
+      </option>
     {/each}
   </select>
 

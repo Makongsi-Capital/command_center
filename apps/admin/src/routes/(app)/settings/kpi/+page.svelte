@@ -22,7 +22,12 @@
   description="Target, arah, bobot, dan sumber data indikator kinerja grup."
 >
   {#snippet actions()}
-    <button type="button" class="btn btn-primary btn-sm" disabled title="Tersedia setelah cc-api aktif">
+    <button
+      type="button"
+      class="btn btn-primary btn-sm"
+      disabled
+      title="Tersedia setelah cc-api aktif"
+    >
       <Icon icon="lucide:plus" size={15} />
       Tambah KPI
     </button>
@@ -31,7 +36,9 @@
 
 <DemoNotice demo={data.definitions.demo} error={data.definitions.error} />
 
-<div class="mb-4 flex items-center gap-2 rounded-field border border-base-300 bg-base-100 px-4 py-3 text-sm">
+<div
+  class="mb-4 flex items-center gap-2 rounded-field border border-base-300 bg-base-100 px-4 py-3 text-sm"
+>
   <Icon icon="lucide:scale" size={16} class="text-primary" />
   <span>Total bobot:</span>
   <strong class={totalWeight === 100 ? 'text-success' : 'text-error'}>
@@ -66,7 +73,11 @@
           </td>
           <td class="text-right tabular-nums">{definition.weight}%</td>
           <td>
-            <span class="badge badge-xs {definition.source_type === 'BU_API' ? 'badge-info' : 'badge-ghost'}">
+            <span
+              class="badge badge-xs {definition.source_type === 'BU_API'
+                ? 'badge-info'
+                : 'badge-ghost'}"
+            >
               {definition.source_type === 'BU_API' ? 'BU API' : 'Manual'}
             </span>
           </td>
