@@ -2,9 +2,10 @@
 
 Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan administrator untuk melihat konsolidasi grup, mengelola identitas/role/posisi/KPI, dan mengorkestrasi workflow lintas unit.
 
-> **Status:** Scaffold admin tersedia di `apps/admin` (SvelteKit + demo data). `apps/api`, worker, dan
-> `packages/*` belum di-scaffold. Dokumen ini menjelaskan target arsitektur; bagian yang sudah
-> berjalan ditandai di bawah.
+> **Status:** Scaffold admin tersedia di `apps/admin` (SvelteKit + demo data) dan scaffold awal
+> `cc-api` tersedia di `apps/api` (ElysiaJS: validasi env, envelope, RFC 9457, health, OpenAPI).
+> Worker, Prisma/Better Auth, dan `packages/*` belum di-scaffold. Dokumen ini menjelaskan target
+> arsitektur; bagian yang sudah berjalan ditandai di bawah.
 
 ---
 
@@ -96,7 +97,7 @@ Aturan utama:
 command-center/
 ├── apps/
 │   ├── admin/        # SvelteKit (UI + SSR) — scaffold tersedia; disebut cc-web di dokumen
-│   ├── api/          # ElysiaJS (CC API) — belum di-scaffold
+│   ├── api/          # ElysiaJS (CC API) — scaffold awal: health, envelope, error, OpenAPI
 │   └── worker/       # pg-boss consumer — belum di-scaffold
 ├── packages/
 │   ├── db/           # Prisma schema, migrations, seed, client (belum di-scaffold)
@@ -146,8 +147,9 @@ command-center/
 
 ## 6. Menjalankan proyek
 
-> Perintah 1–3 dan 8 sudah berlaku untuk scaffold `apps/admin`. Langkah yang bergantung pada
-> `apps/api`/`packages/db` (Better Auth, Prisma, migrasi, seed) menyusul.
+> Perintah 1–3 dan 8 sudah berlaku untuk scaffold `apps/admin`. Scaffold awal `apps/api` dapat
+> dijalankan tanpa database dengan `bun run dev:api` (default `http://localhost:3000`). Langkah yang
+> bergantung pada `apps/api`/`packages/db` (Better Auth, Prisma, migrasi, seed) menyusul.
 
 ```bash
 # 1. Install dependency
@@ -182,10 +184,12 @@ Buka `http://localhost:5173`.
 | Perintah | Fungsi |
 |---|---|
 | `bun --bun run dev` | Jalankan web, api, dan worker dengan Bun |
+| `bun run dev:api` | Jalankan cc-api saja (Bun watch, port 3000) |
 | `bun --bun run build` | Build semua paket dengan Bun |
 | `bun run lint` | Biome check |
 | `bun run typecheck` | TypeScript check |
 | `bun test` | Unit + integration test |
+| `bun run --filter @cc/api test` | Test scaffold cc-api |
 | `bun run test:e2e` | Playwright E2E |
 | `bun run --filter @cc/api auth:generate` | Generate schema Better Auth |
 | `bun run --filter @cc/db db:generate` | Generate Prisma Client |
@@ -224,6 +228,9 @@ LOG_LEVEL=info
 ```
 
 **Jangan commit `.env`.** Gunakan Docker secret atau secret manager di produksi.
+
+`cc-api` membaca konfigurasinya sendiri (lihat [apps/api/.env.example](apps/api/.env.example));
+semua nilai punya default sehingga development tidak memerlukan file env tambahan.
 
 ---
 

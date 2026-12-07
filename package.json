@@ -9,10 +9,12 @@
   ],
   "scripts": {
     "dev": "bun run --filter @cc/admin dev",
+    "dev:api": "bun run --filter @cc/api dev",
     "build": "bun run --filter @cc/admin build",
     "preview": "bun run --filter @cc/admin preview",
     "check": "bun run --filter @cc/admin check",
-    "typecheck": "bun run --filter @cc/admin check",
+    "typecheck": "bun run --filter @cc/admin check && bun run --filter @cc/api typecheck",
+    "test": "bun run --filter @cc/api test",
     "lint": "biome check .",
     "format": "biome format --write ."
   },
