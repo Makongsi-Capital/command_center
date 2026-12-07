@@ -75,6 +75,30 @@ export function errorHandler(logger: AppLogger) {
         );
       }
 
+      const errorName = (error as { name?: string }).name;
+      const prismaCode = (error as { code?: string }).code;
+      const databaseUnavailable =
+        errorName === 'PrismaClientInitializationError' ||
+        prismaCode === 'P1001' ||
+        prismaCode === 'P1002' ||
+        prismaCode === 'P1017' ||
+        prismaCode === 'P2024';
+
+      if (databaseUnavailable) {
+        logger.error(
+          { err: error, request_id: requestId, method: request.method, path: instance },
+          'database unavailable',
+        );
+        set.status = 503;
+        return buildProblem(
+          503,
+          'UNAVAILABLE',
+          'Database tidak dapat dihubungi.',
+          instance,
+          requestId,
+        );
+      }
+
       if (code === 'VALIDATION') {
         set.status = 422;
         return buildProblem(

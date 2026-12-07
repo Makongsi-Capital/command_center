@@ -20,6 +20,7 @@
       "*.jsonc",
       "!**/.svelte-kit",
       "!**/build",
+      "!**/generated",
       "!**/node_modules"
     ]
   },

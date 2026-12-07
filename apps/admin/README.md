@@ -8,16 +8,18 @@ daisyUI 5, Iconify (`@iconify/tailwind4`), dan adapter-bun. Aplikasi ini hanya m
 
 ```bash
 # dari root repositori
-cp .env.example .env
 bun install
+cp .env.example .env
+bun run docker:dev
+bun run db:migrate
+bun run db:seed
 bun run dev
 ```
 
-Buka `http://localhost:5173`.
-
-Selama `cc-api` belum berjalan, `.env` default memakai `USE_DEMO_DATA=true` dan
-`DEV_AUTH_BYPASS=true` sehingga seluruh halaman dapat ditinjau dengan dataset demo. Matikan kedua
-flag tersebut sebelum menguji integrasi nyata.
+Buka `http://localhost:5173`. Default `.env` memakai `USE_DEMO_DATA=false`, sehingga halaman
+membaca data nyata dari `cc-api` (yang terhubung ke PostgreSQL melalui Prisma). Set
+`USE_DEMO_DATA=true` untuk memakai dataset demo tanpa database/API. `DEV_AUTH_BYPASS=true` masih
+diperlukan sampai Better Auth diintegrasikan.
 
 ## Variabel environment
 
@@ -41,7 +43,7 @@ apps/admin/
 │   │   ├── components/          # sidebar, topbar, panel, badge, table, dll.
 │   │   ├── icons.ts             # peta nama ikon lucide → kelas @iconify/tailwind4
 │   │   ├── nav.ts               # konfigurasi navigasi
-│   │   ├── types.ts             # DTO sementara (nanti pindah ke @cc/contracts)
+│   │   ├── types.ts             # re-export DTO dari @cc/contracts
 │   │   ├── server/
 │   │   │   ├── api.ts           # apiGet/apiPost + fallback demo
 │   │   │   ├── demo.ts          # dataset demo
@@ -77,10 +79,11 @@ subpath import `#lib/*` yang dideklarasikan di `package.json`.
 
 - `src/lib/server/api.ts` memanggil `API_INTERNAL_URL` dengan meneruskan cookie sesi dan
   `X-Request-Id`.
-- Endpoint yang diharapkan mengikuti `docs/planning/06-spesifikasi-api.md`
-  (envelope `{ data, meta }`, error RFC 9457).
-- Saat `packages/contracts` tersedia, ganti DTO di `src/lib/types.ts` dengan `import type` dari
-  `@cc/contracts`.
+- DTO di `src/lib/types.ts` di-re-export dari `@cc/contracts` (`import type`, tanpa runtime Prisma).
+- Endpoint yang dipakai: `/v1/units`, `/v1/integrations`, `/v1/group/*`, `/v1/requests`,
+  `/v1/opportunities`, `/v1/users`, `/v1/roles`, `/v1/kpi-definitions`, `/v1/kpi-scores`,
+  `/v1/audit`, dan `/v1/notifications`. Semua mengikuti envelope `{ data, meta }` dan error
+  RFC 9457.
 - Proxy `/api/[...path]` mempertahankan semua header `set-cookie` agar sesi Better Auth bekerja
   lewat origin admin.
 
@@ -95,7 +98,10 @@ subpath import `#lib/*` yang dideklarasikan di `package.json`.
 
 ## Catatan scaffold
 
-- Tombol mutasi (tambah unit, ubah status, ekspor) sengaja `disabled` sampai `cc-api` tersedia.
-- Satu-satunya aksi backend yang sudah terhubung adalah form sinkronisasi integrasi
-  (`POST /v1/integrations/sync`), yang otomatis menjadi no-op berpesan di mode demo.
+- Tombol mutasi tulis (tambah unit, ubah status, ekspor) masih `disabled` sampai endpoint tulis
+  dan guard permission tersedia.
+- Aksi backend yang sudah terhubung: form sinkronisasi integrasi
+  (`POST /v1/integrations/sync`, membuat `sync_runs` berstatus `QUEUED`), yang menjadi no-op
+  berpesan di mode demo.
+- Autentikasi masih memakai `DEV_AUTH_BYPASS`; Better Auth belum dipasang di cc-api.
 - Tema mengikuti referensi visual klien: sidebar teal gelap, kartu putih, sage, aksen rust.

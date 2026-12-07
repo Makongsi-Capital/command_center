@@ -1,5 +1,6 @@
 import { createApp } from './app';
 import { parseEnv } from './env';
+import { closeDatabase } from './lib/db';
 import { createLogger } from './lib/logger';
 
 const env = parseEnv();
@@ -19,6 +20,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     logger.info({ signal }, 'shutting down cc-api');
     void app
       .stop()
+      .then(() => closeDatabase())
       .then(() => process.exit(0))
       .catch(() => process.exit(1));
   });

@@ -1,30 +1,42 @@
 # @cc/api — Command Center API
 
-Backend **cc-api** pada arsitektur Command Center: ElysiaJS 1.4 di Bun. Scaffold ini menyiapkan
-fondasi HTTP bersama (request id, envelope, RFC 9457, logging, health, OpenAPI) sebelum modul
-domain dan database ditambahkan.
+Backend **cc-api** pada arsitektur Command Center: ElysiaJS 1.4 di Bun dengan Prisma 7
+(`@cc/db` + `@prisma/adapter-pg`). Endpoint baca yang dipakai admin sudah terhubung ke PostgreSQL.
 
 ## Menjalankan
 
 ```bash
 # dari root repositori
-bun install
+bun install                      # sekaligus prisma generate
+cp .env.example .env
+bun run docker:dev               # PostgreSQL 18 di 127.0.0.1:5434
+bun run db:migrate
+bun run db:seed
 bun run dev:api
 ```
 
-Server berjalan di `http://localhost:3000` dengan default yang aman; tidak perlu `.env` untuk
-development. Untuk mengubah konfigurasi:
-
-```bash
-cp apps/api/.env.example apps/api/.env
-```
+Server berjalan di `http://localhost:3000`. `cc-api` memuat `.env` di `apps/api` lalu `.env` root
+monorepo, sehingga satu konfigurasi bisa dipakai bersama admin.
 
 | Endpoint | Fungsi |
 |---|---|
 | `GET /v1/health` | Liveness |
-| `GET /v1/health/ready` | Readiness (menjalankan probe dependensi yang terdaftar) |
-| `GET /docs` | Dokumentasi OpenAPI (Scalar) |
-| `GET /docs/json` | Dokumen OpenAPI 3.1 |
+| `GET /v1/health/ready` | Readiness + probe PostgreSQL |
+| `GET /v1/units` | Registry unit |
+| `GET /v1/integrations` | Status integrasi per unit |
+| `POST /v1/integrations/sync` | Antrekan sinkronisasi (`202`, diproses worker) |
+| `GET /v1/group/summary` | Ringkasan konsolidasi grup |
+| `GET /v1/group/finance?period=YYYY-MM` | Keuangan grup per periode |
+| `GET /v1/group/projects` | Proyek lintas unit |
+| `GET /v1/group/intercompany` | Tagihan antar unit |
+| `GET /v1/group/obligations` | Kewajiban unit |
+| `GET /v1/requests` | Request lintas unit + event |
+| `GET /v1/opportunities` | Sinyal opportunity |
+| `GET /v1/users` / `GET /v1/roles` | Pengguna, role, permission |
+| `GET /v1/kpi-definitions` | Definisi KPI |
+| `GET /v1/kpi-scores` | Skor KPI periode terbaru |
+| `GET /v1/audit` / `GET /v1/notifications` | Audit log dan notifikasi |
+| `GET /docs` / `GET /docs/json` | Dokumentasi OpenAPI (Scalar) dan dokumen 3.1 |
 
 ## Variabel environment
 
@@ -34,6 +46,7 @@ cp apps/api/.env.example apps/api/.env
 | `PORT` | `3000` | Port HTTP (internal, tidak dipublish di produksi) |
 | `LOG_LEVEL` | `info` | Level Pino |
 | `CORS_ORIGINS` | `http://localhost:5173` | Origin yang diizinkan, dipisah koma |
+| `DATABASE_URL` | — | Koneksi PostgreSQL; tanpa nilai, endpoint data mengembalikan `503` |
 
 Semua nilai divalidasi dengan Zod di `src/env.ts`; konfigurasi tidak valid menggagalkan startup.
 
@@ -44,8 +57,9 @@ apps/api/
 ├── src/
 │   ├── index.ts              # entrypoint: env, listen, graceful shutdown
 │   ├── app.ts                # createApp(): CORS, OpenAPI, error handler, routes
-│   ├── env.ts                # skema env (Zod)
+│   ├── env.ts                # skema env (Zod) + loader .env root
 │   ├── lib/
+│   │   ├── db.ts             # Prisma singleton + readiness probe Postgres
 │   │   ├── health.ts         # registry probe readiness
 │   │   ├── logger.ts         # Pino + redaksi
 │   │   └── http/
@@ -54,8 +68,12 @@ apps/api/
 │   │       ├── plugins.ts    # request id, access log, error handler
 │   │       └── request-id.ts # X-Request-Id yang stabil per request
 │   └── routes/
-│       ├── index.ts          # agregasi route /v1
-│       └── health.ts
+│       ├── activity.ts       # audit, notifications
+│       ├── group.ts          # summary, finance, projects, intercompany, obligations
+│       ├── health.ts
+│       ├── people.ts         # users, roles, KPI
+│       ├── units.ts          # units + integrations
+│       └── work.ts           # requests, opportunities
 └── test/
     └── app.test.ts
 ```
@@ -67,10 +85,12 @@ apps/api/
 - **Error** memakai RFC 9457 dengan `Content-Type: application/problem+json`. Lemparkan `ApiError`
   dari `src/lib/http/errors.ts` untuk kegagalan yang sudah diperkirakan; error tak terduga menjadi
   `500 INTERNAL` tanpa membocorkan detail.
-- **Request id** diambil dari header `X-Request-Id` (diteruskan cc-web) atau dibuat baru, lalu
-  dikembalikan di header dan `meta.request_id`.
-- **Readiness** diperluas lewat `registerReadinessCheck('postgres', ...)` saat Prisma dipasang.
-- Setiap modul route baru cukup membuat plugin Elysia dan mendaftarkannya di `src/routes/index.ts`.
+- **Request id** diambil dari header `X-Request-Id` (diteruskan cc-web) atau dibuat baru.
+- **DTO** diambil dari `@cc/contracts`; frontend memakai paket yang sama secara type-only.
+- **Database** diakses lewat `getDatabase()`. Tanpa `DATABASE_URL`, route data mengembalikan `503`
+  dan readiness melaporkan `degraded`.
+- **Cache BU** (`cache_*`) bukan sumber kebenaran; semua baris membawa `source_unit`, `source_id`,
+  `source_version`, dan `synced_at`.
 
 ## Perintah
 
@@ -83,5 +103,5 @@ apps/api/
 
 ## Berikutnya
 
-Modul domain (auth Better Auth, users/roles/units, KPI, integrasi BU, reporting, audit) dan
-`packages/db` (Prisma 7 + `@prisma/adapter-pg`) belum disertakan pada scaffold ini.
+Better Auth (`/api/auth/*`), guard permission per route, endpoint tulis (CRUD unit/user/role/KPI),
+integrasi OAuth2 ke BU, dan worker pg-boss untuk memproses `sync_runs` berstatus `QUEUED`.

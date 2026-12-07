@@ -2,10 +2,10 @@
 
 Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan administrator untuk melihat konsolidasi grup, mengelola identitas/role/posisi/KPI, dan mengorkestrasi workflow lintas unit.
 
-> **Status:** Scaffold admin tersedia di `apps/admin` (SvelteKit + demo data) dan scaffold awal
-> `cc-api` tersedia di `apps/api` (ElysiaJS: validasi env, envelope, RFC 9457, health, OpenAPI).
-> Worker, Prisma/Better Auth, dan `packages/*` belum di-scaffold. Dokumen ini menjelaskan target
-> arsitektur; bagian yang sudah berjalan ditandai di bawah.
+> **Status:** Admin (`apps/admin`) dan API (`apps/api`) sudah terhubung ke PostgreSQL melalui
+> Prisma 7 (`packages/db`). Kontrak DTO dibagi lewat `packages/contracts`; admin membaca data nyata
+> dari cc-api (mode demo tetap tersedia untuk development offline). Worker dan Better Auth belum
+> di-scaffold.
 
 ---
 
@@ -97,18 +97,18 @@ Aturan utama:
 command-center/
 ├── apps/
 │   ├── admin/        # SvelteKit (UI + SSR) — scaffold tersedia; disebut cc-web di dokumen
-│   ├── api/          # ElysiaJS (CC API) — scaffold awal: health, envelope, error, OpenAPI
+│   ├── api/          # ElysiaJS (CC API) — health, envelope, error, OpenAPI, endpoint baca Prisma
 │   └── worker/       # pg-boss consumer — belum di-scaffold
 ├── packages/
-│   ├── db/           # Prisma schema, migrations, seed, client (belum di-scaffold)
-│   ├── contracts/    # schema/tipa API bersama (belum di-scaffold)
+│   ├── db/           # Prisma 7: schema, migrations, seed, client (tersedia)
+│   ├── contracts/    # DTO bersama untuk cc-api dan cc-web, type-only (tersedia)
 │   ├── ui/           # komponen Svelte + tema daisyUI (belum di-scaffold)
 │   └── config/       # tsconfig, biome, env schema (belum di-scaffold)
 ├── infra/
-│   ├── compose.dev.yml
-│   ├── compose.prod.yml
-│   ├── reverse-proxy/
-│   └── postgres/
+│   ├── compose.dev.yml  # PostgreSQL 18 development (tersedia)
+│   ├── compose.prod.yml # belum di-scaffold
+│   ├── reverse-proxy/   # belum di-scaffold
+│   └── postgres/        # belum di-scaffold
 ├── docs/
 │   ├── api/
 │   │   ├── new.md            # kebijakan arsitektur (normatif)
@@ -136,68 +136,60 @@ command-center/
 
 - **Bun** 1.3 atau lebih baru.
 - **Docker** Engine + **Docker Compose v2**.
-- PostgreSQL 18 dijalankan melalui Docker (tidak perlu instalasi lokal). `compose.dev.yml` mem-publish `127.0.0.1:5432` hanya untuk development; produksi tidak mem-publish port database.
+- PostgreSQL 18 dijalankan melalui Docker (tidak perlu instalasi lokal). `compose.dev.yml` mem-publish `127.0.0.1:5434` hanya untuk development; produksi tidak mem-publish port database.
 - Port yang direncanakan (port container; hanya `cc-web`/reverse proxy yang diekspos ke host):
-  - `cc-web`: `5173` (dev) / `3000` (produksi)
+  - `cc-web`: `5173` (dev)
   - `cc-api`: `3000` (internal)
-  - `cc-postgres`: `5432` (internal, tidak dipublish)
+  - `cc-postgres`: `5434` di host development (internal `5432`, tidak dipublish di produksi)
   - reverse proxy: `443`
 
 ---
 
 ## 6. Menjalankan proyek
 
-> Perintah 1–3 dan 8 sudah berlaku untuk scaffold `apps/admin`. Scaffold awal `apps/api` dapat
-> dijalankan tanpa database dengan `bun run dev:api` (default `http://localhost:3000`). Langkah yang
-> bergantung pada `apps/api`/`packages/db` (Better Auth, Prisma, migrasi, seed) menyusul.
+> `bun install` otomatis menjalankan `prisma generate` (postinstall). Better Auth belum
+> di-scaffold, sehingga `DEV_AUTH_BYPASS=true` masih dipakai untuk sesi development.
 
 ```bash
-# 1. Install dependency
+# 1. Install dependency (sekaligus generate Prisma Client)
 bun install
 
 # 2. Siapkan environment
 cp .env.example .env
 
-# 3. Jalankan PostgreSQL 18 (dan pgAdmin opsional)
+# 3. Jalankan PostgreSQL 18
 docker compose -f infra/compose.dev.yml up -d
 
-# 4. Generate schema Better Auth
-bun run --filter @cc/api auth:generate
+# 4. Terapkan migrasi
+bun run db:migrate
 
-# 5. Generate Prisma Client
-bun run --filter @cc/db db:generate
+# 5. Seed data contoh (unit, role, user, cache BU)
+bun run db:seed
 
-# 6. Jalankan migrasi
-bun run --filter @cc/db db:migrate
-
-# 7. Seed data awal
-bun run --filter @cc/db db:seed
-
-# 8. Jalankan web + api + worker dengan runtime Bun
-bun --bun run dev
+# 6. Jalankan web + api dengan runtime Bun
+bun run dev
 ```
 
-Buka `http://localhost:5173`.
+Buka `http://localhost:5173`. Admin membaca data dari `cc-api` (`USE_DEMO_DATA=false`); set
+`USE_DEMO_DATA=true` bila ingin memakai dataset demo tanpa database.
 
 ### Perintah utama
 
 | Perintah | Fungsi |
 |---|---|
-| `bun --bun run dev` | Jalankan web, api, dan worker dengan Bun |
-| `bun run dev:api` | Jalankan cc-api saja (Bun watch, port 3000) |
-| `bun --bun run build` | Build semua paket dengan Bun |
+| `bun run dev` | Jalankan admin + cc-api (Bun watch) |
+| `bun run dev:api` | Jalankan cc-api saja (port 3000) |
+| `bun run build` | Build admin dengan Bun |
 | `bun run lint` | Biome check |
-| `bun run typecheck` | TypeScript check |
-| `bun test` | Unit + integration test |
+| `bun run typecheck` | TypeScript check seluruh workspace |
+| `bun test` | Unit test cc-api |
 | `bun run --filter @cc/api test` | Test scaffold cc-api |
-| `bun run test:e2e` | Playwright E2E |
-| `bun run --filter @cc/api auth:generate` | Generate schema Better Auth |
-| `bun run --filter @cc/db db:generate` | Generate Prisma Client |
-| `bun run --filter @cc/db db:migrate` | Migrasi development |
+| `bun run db:generate` | Generate Prisma Client |
+| `bun run db:migrate` | Migrasi development |
+| `bun run db:seed` | Seed data development |
 | `bun run --filter @cc/db db:deploy` | Migrasi produksi |
-| `bun run --filter @cc/db db:seed` | Seed data |
 | `docker compose -f infra/compose.dev.yml up -d` | PostgreSQL 18 development |
-| `docker compose -f infra/compose.prod.yml up -d` | Stack produksi |
+| `docker compose -f infra/compose.prod.yml up -d` | Stack produksi (belum tersedia) |
 
 ---
 
@@ -208,10 +200,14 @@ Salin `.env.example` menjadi `.env` untuk pengembangan. Variabel utama:
 ```dotenv
 NODE_ENV=development
 PORT=3000
+LOG_LEVEL=info
+CORS_ORIGINS=http://localhost:5173
 
-DATABASE_URL=postgresql://cc:secret@localhost:5432/cc
-SHADOW_DATABASE_URL=postgresql://cc:secret@localhost:5432/cc_shadow
+DATABASE_URL=postgresql://cc:cc@localhost:5434/cc
+# Opsional untuk `prisma migrate dev`:
+# SHADOW_DATABASE_URL=postgresql://cc:cc@localhost:5434/cc_shadow
 
+# Better Auth (belum di-scaffold)
 BETTER_AUTH_SECRET=change-me-min-32-characters
 BETTER_AUTH_URL=http://localhost:5173
 JWT_ISSUER=http://localhost:3000
@@ -219,12 +215,12 @@ JWT_AUDIENCE=cc-api
 
 ORIGIN=http://localhost:5173
 API_INTERNAL_URL=http://localhost:3000
+USE_DEMO_DATA=false
+DEV_AUTH_BYPASS=true
 
 INTEGRATION_TIMEOUT_MS=10000
 SYNC_INTERVAL_MINUTES=5
 WEBHOOK_SECRET=change-me
-
-LOG_LEVEL=info
 ```
 
 **Jangan commit `.env`.** Gunakan Docker secret atau secret manager di produksi.
@@ -239,6 +235,7 @@ semua nilai punya default sehingga development tidak memerlukan file env tambaha
 | Dokumen | Isi |
 |---|---|
 | [docs/api/new.md](docs/api/new.md) | **Kebijakan arsitektur normatif**: Command Center only, PostgreSQL per app, Docker network, tanpa Cloudflare, standar API bersama |
+| [docs/api/panduan-api-bu.md](docs/api/panduan-api-bu.md) | **Panduan praktis BU**: langkah membuat API L1/L2/L3, auth OAuth2, envelope, error, change feed, webhook, checklist conformance |
 | [docs/planning/README.md](docs/planning/README.md) | Rencana implementasi lengkap dalam dokumen 00–12: ruang lingkup, arsitektur, stack, modul, data, API, integrasi, UX, keamanan, QA, deployment, roadmap, backlog, risiko |
 | [docs/client-vision-maw-group-os.md](docs/client-vision-maw-group-os.md) | Visi produk klien dan wujudnya di kode referensi |
 | [docs/api/old.md](docs/api/old.md) | Draf standar API lama (historis) |

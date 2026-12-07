@@ -712,6 +712,7 @@ Sebuah unit dianggap siap terhubung bila:
 
 ## 13. Referensi
 
+- Panduan implementasi praktis BU: [`panduan-api-bu.md`](./panduan-api-bu.md)
 - Rencana implementasi: [`../planning/README.md`](../planning/README.md)
 - Visi produk klien: [`../client-vision-maw-group-os.md`](../client-vision-maw-group-os.md)
 - Draf lama (historis): [`old.md`](./old.md)

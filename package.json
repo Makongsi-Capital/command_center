@@ -8,15 +8,20 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --filter @cc/admin dev",
+    "dev": "bun run --filter @cc/admin --filter @cc/api dev",
     "dev:api": "bun run --filter @cc/api dev",
     "build": "bun run --filter @cc/admin build",
     "preview": "bun run --filter @cc/admin preview",
     "check": "bun run --filter @cc/admin check",
-    "typecheck": "bun run --filter @cc/admin check && bun run --filter @cc/api typecheck",
+    "typecheck": "bun run --filter @cc/admin check && bun run --filter @cc/api typecheck && bun run --filter @cc/db typecheck && bun run --filter @cc/contracts typecheck",
     "test": "bun run --filter @cc/api test",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "db:generate": "bun run --filter @cc/db db:generate",
+    "db:migrate": "bun run --filter @cc/db db:migrate",
+    "db:seed": "bun run --filter @cc/db db:seed",
+    "docker:dev": "docker compose -f infra/compose.dev.yml up -d",
+    "postinstall": "bun run --filter @cc/db db:generate"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.0"

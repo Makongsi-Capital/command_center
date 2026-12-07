@@ -2,6 +2,10 @@
 
 > Kembali ke [index](./README.md) · [sebelumnya](./06-spesifikasi-api.md) · [berikutnya](./08-frontend-ux.md)
 
+> Panduan langkah-demi-langkah untuk tim BU: [`../api/panduan-api-bu.md`](../api/panduan-api-bu.md).
+> Dokumen di bawah menjelaskan keputusan integrasi; panduan tersebut menjelaskan cara
+> mengimplementasikannya.
+
 ---
 
 ## 1. Integrasi Business Unit

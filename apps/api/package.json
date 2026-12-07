@@ -16,7 +16,9 @@
     "@sinclair/typebox": "^0.34.52",
     "elysia": "^1.4.32",
     "pino": "^10.4.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@cc/contracts": "workspace:*",
+    "@cc/db": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

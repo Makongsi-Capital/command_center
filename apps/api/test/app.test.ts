@@ -65,6 +65,14 @@ describe('cc-api scaffold', () => {
     expect(body.request_id).toBe(response.headers.get('x-request-id') ?? '');
   });
 
+  it('returns 503 for data routes when the database is not configured', async () => {
+    const response = await buildApp().handle(new Request('http://localhost/v1/units'));
+    const body = (await response.json()) as ProblemBody;
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe('UNAVAILABLE');
+  });
+
   it('maps body validation errors to a 422 problem', async () => {
     const response = await buildApp().handle(
       new Request('http://localhost/v1/_echo', {

@@ -2,6 +2,7 @@ import { cors } from '@elysiajs/cors';
 import { openapi } from '@elysiajs/openapi';
 import { Elysia } from 'elysia';
 import { type Env, parseCorsOrigins } from './env';
+import { configureDatabase } from './lib/db';
 import { errorHandler, requestIdPlugin, requestLogger } from './lib/http/plugins';
 import { type AppLogger, createLogger } from './lib/logger';
 import { v1Routes } from './routes';
@@ -16,6 +17,8 @@ export interface CreateAppOptions {
  * share exactly the same middleware stack.
  */
 export function createApp({ env, logger = createLogger(env) }: CreateAppOptions) {
+  configureDatabase(env);
+
   return new Elysia({ name: 'cc-api' })
     .use(requestIdPlugin)
     .use(errorHandler(logger))

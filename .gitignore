@@ -15,3 +15,6 @@ playwright-report/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Prisma generated client (jalankan `bun run db:generate`)
+packages/db/generated/
