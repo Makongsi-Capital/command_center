@@ -3,9 +3,11 @@ import { openapi } from '@elysiajs/openapi';
 import { Elysia } from 'elysia';
 import { type Env, parseCorsOrigins } from './env';
 import { configureDatabase } from './lib/db';
+import { authGuard } from './lib/auth/guard';
 import { errorHandler, requestIdPlugin, requestLogger } from './lib/http/plugins';
 import { type AppLogger, createLogger } from './lib/logger';
 import { v1Routes } from './routes';
+import { authRoutes } from './routes/auth';
 
 export interface CreateAppOptions {
   env: Env;
@@ -58,6 +60,8 @@ export function createApp({ env, logger = createLogger(env) }: CreateAppOptions)
         },
       }),
     )
+    .use(authRoutes(env, logger))
+    .use(authGuard(env))
     .use(v1Routes)
     .use(requestLogger(logger));
 }

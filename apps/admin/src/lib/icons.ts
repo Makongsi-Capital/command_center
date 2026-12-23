@@ -36,6 +36,7 @@ export const icons = {
   'lucide:info': 'icon-[lucide--info]',
   'lucide:landmark': 'icon-[lucide--landmark]',
   'lucide:layout-dashboard': 'icon-[lucide--layout-dashboard]',
+  'lucide:log-in': 'icon-[lucide--log-in]',
   'lucide:log-out': 'icon-[lucide--log-out]',
   'lucide:menu': 'icon-[lucide--menu]',
   'lucide:moon': 'icon-[lucide--moon]',

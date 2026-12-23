@@ -4,39 +4,6 @@
 
   let { data } = $props();
 
-  let email = $state('');
-  let password = $state('');
-  let error = $state<string | null>(null);
-  let pending = $state(false);
-
-  const signIn = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
-    error = null;
-    pending = true;
-
-    try {
-      const response = await fetch('/api/auth/sign-in/email', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (!response.ok) {
-        error =
-          response.status === 401 || response.status === 400
-            ? 'Email atau kata sandi tidak sesuai.'
-            : `Gagal masuk (${response.status}). Periksa apakah cc-api berjalan.`;
-        return;
-      }
-
-      await goto(data.redirectTo, { refreshAll: true });
-    } catch {
-      error = 'cc-api tidak dapat dihubungi. Gunakan mode demo untuk meninjau antarmuka.';
-    } finally {
-      pending = false;
-    }
-  };
-
   const enterDemo = async (): Promise<void> => {
     document.cookie = 'cc_demo_signed_out=; path=/; max-age=0';
     await goto(data.redirectTo, { refreshAll: true });
@@ -127,53 +94,25 @@
       </p>
       <h2 class="mt-1 font-display text-2xl font-extrabold">Masuk ke Command Center</h2>
       <p class="mt-1.5 text-sm text-base-content/60">
-        Gunakan akun yang terdaftar di Better Auth untuk mengakses data grup.
+        Gunakan akun SSO MAW Group untuk mengakses data grup.
       </p>
 
-      {#if error}
+      {#if data.error}
         <div role="alert" class="alert alert-error mt-5 items-start text-sm">
           <Icon icon="lucide:circle-alert" size={17} class="mt-0.5 shrink-0" />
-          <span>{error}</span>
+          <span>{data.error}</span>
         </div>
       {/if}
 
-      <form class="mt-6 space-y-4" onsubmit={signIn}>
-        <label class="form-control block">
-          <span class="mb-1.5 block text-xs font-semibold text-base-content/70">Email</span>
-          <input
-            class="input w-full rounded-field border-base-300 bg-base-100"
-            type="email"
-            name="email"
-            autocomplete="username"
-            placeholder="nama@mawgroup.co.id"
-            bind:value={email}
-            required
-          />
-        </label>
-
-        <label class="form-control block">
-          <span class="mb-1.5 block text-xs font-semibold text-base-content/70">Kata sandi</span>
-          <input
-            class="input w-full rounded-field border-base-300 bg-base-100"
-            type="password"
-            name="password"
-            autocomplete="current-password"
-            placeholder="••••••••"
-            bind:value={password}
-            required
-          />
-        </label>
-
-        <button class="btn btn-primary w-full" type="submit" disabled={pending}>
-          {#if pending}
-            <span class="loading loading-spinner loading-sm"></span>
-            Memeriksa…
-          {:else}
-            Masuk
-            <Icon icon="lucide:arrow-right" size={16} />
-          {/if}
-        </button>
-      </form>
+      <div class="mt-6 space-y-3">
+        <a class="btn btn-primary w-full" href={data.loginHref}>
+          <Icon icon="lucide:log-in" size={16} />
+          Masuk dengan SSO
+        </a>
+        <p class="text-center text-[11px] text-base-content/45">
+          Anda akan diarahkan ke layanan SSO MAW Group.
+        </p>
+      </div>
 
       {#if data.demoMode}
         <div class="divider my-6 text-[10px] uppercase tracking-[0.16em] text-base-content/35">
@@ -189,7 +128,7 @@
       {/if}
 
       <p class="mt-8 text-center text-[11px] text-base-content/45">
-        Sesi dikelola Better Auth · cookie HttpOnly · akses default deny
+        Sesi dikelola SSO MAW Group · cookie HttpOnly · akses default deny
       </p>
     </div>
   </section>

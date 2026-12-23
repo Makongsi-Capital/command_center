@@ -11,14 +11,15 @@
     "test:watch": "bun test --watch"
   },
   "dependencies": {
+    "@cc/contracts": "workspace:*",
+    "@cc/db": "workspace:*",
     "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
     "@sinclair/typebox": "^0.34.52",
     "elysia": "^1.4.32",
+    "jose": "^6.3.1",
     "pino": "^10.4.0",
-    "zod": "^4.6.7",
-    "@cc/contracts": "workspace:*",
-    "@cc/db": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

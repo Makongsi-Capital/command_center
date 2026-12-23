@@ -38,11 +38,8 @@
       return;
     }
 
-    try {
-      await fetch('/api/auth/sign-out', { method: 'POST' });
-    } finally {
-      await goto('/login');
-    }
+    document.cookie = 'cc_demo_signed_out=; path=/; max-age=0';
+    window.location.assign('/logout');
   };
 </script>
 

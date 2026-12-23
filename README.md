@@ -4,8 +4,8 @@ Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan ad
 
 > **Status:** Admin (`apps/admin`) dan API (`apps/api`) sudah terhubung ke PostgreSQL melalui
 > Prisma 7 (`packages/db`). Kontrak DTO dibagi lewat `packages/contracts`; admin membaca data nyata
-> dari cc-api (mode demo tetap tersedia untuk development offline). Worker dan Better Auth belum
-> di-scaffold.
+> dari cc-api (mode demo tetap tersedia untuk development offline). Login memakai **SSO MAW Group**
+> (OIDC authorization code + PKCE, sesi lokal tersimpan di database). Worker belum di-scaffold.
 
 ---
 
@@ -73,7 +73,7 @@ Aturan utama:
 | Tipe bersama | **Prisma generated types** + `@cc/types` + `@cc/contracts` (frontend hanya `import type`) |
 | Database | **PostgreSQL 18** (`postgres:18-alpine`) |
 | Queue | **pg-boss** (PostgreSQL-based) |
-| Auth user | **Better Auth** + `@better-auth/prisma-adapter` (Elysia) |
+| Auth user | **SSO MAW Group** (OIDC authorization code + PKCE) via `jose` (JWKS) |
 | Auth service | `jose` (JWT/JWKS) untuk OAuth2 client credentials BU |
 | Observability | Pino + Prometheus (`prom-client`) + OpenTelemetry |
 | Testing | `bun test`, Vitest, Playwright, k6 |
@@ -147,8 +147,9 @@ command-center/
 
 ## 6. Menjalankan proyek
 
-> `bun install` otomatis menjalankan `prisma generate` (postinstall). Better Auth belum
-> di-scaffold, sehingga `DEV_AUTH_BYPASS=true` masih dipakai untuk sesi development.
+> `bun install` otomatis menjalankan `prisma generate` (postinstall). Login memakai SSO; isi
+> variabel `SSO_*` di `.env` (lihat bagian 7). Untuk development tanpa SSO, `DEV_AUTH_BYPASS=true`
+> tetap menyediakan sesi demo.
 
 ```bash
 # 1. Install dependency (sekaligus generate Prisma Client)
@@ -172,6 +173,42 @@ bun run dev
 
 Buka `http://localhost:5173`. Admin membaca data dari `cc-api` (`USE_DEMO_DATA=false`); set
 `USE_DEMO_DATA=true` bila ingin memakai dataset demo tanpa database.
+
+### Login SSO
+
+Command Center adalah klien OIDC untuk layanan SSO (`../SSO`). Alur login ada di `cc-api`:
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /api/auth/sso/login?redirectTo=…` | Redirect ke `/oauth2/authorize` SSO (PKCE S256, `state`/`nonce` disimpan di cookie bertanda tangan) |
+| `GET /api/auth/sso/callback` | Verifikasi `state`/`iss`/ID token (JWKS), tukar kode, ambil UserInfo, petakan user lokal, buat sesi |
+| `GET /api/auth/get-session` | Sesi aktif untuk `cc-web` |
+| `POST /api/auth/sign-out` | Hapus sesi lokal lalu arahkan ke `end-session` SSO |
+
+Daftarkan klien sekali di layanan SSO (production maupun development):
+
+```bash
+# di dalam repo SSO
+bun src/scripts/register-app.ts \
+  --name "MAW Command Center" \
+  --origin https://cc.mawgroup.co.id \
+  --redirect https://cc.mawgroup.co.id/api/auth/sso/callback \
+  --post-logout https://cc.mawgroup.co.id/login
+
+# development (http://localhost otomatis didaftarkan sebagai klien native)
+bun src/scripts/register-app.ts \
+  --name "MAW Command Center (dev)" \
+  --origin http://localhost:5173 \
+  --redirect http://localhost:5173/api/auth/sso/callback \
+  --post-logout http://localhost:5173/login
+```
+
+Salin `CLIENT_ID`/`CLIENT_SECRET` yang dicetak sekali ke `.env`. Role `role` dari SSO dipetakan ke
+role Command Center (`superadmin`/`admin` → `system_admin`, `board`, `head_bu`, `manager`,
+`finance`, `user`/`viewer`/`read_only` → `read_only`); nilai lain ditolak. Pengguna pertama kali
+dicocokkan lewat `user.sso_sub`, lalu email; bila belum ada, dibuat dengan role hasil pemetaan di
+unit `GROUP`. Setelah SSO dikonfigurasi, route data `/v1/*` mewajibkan sesi atau Bearer access
+token SSO (kecuali `/v1/health*`).
 
 ### Perintah utama
 
@@ -209,9 +246,15 @@ DATABASE_URL=postgresql://cc:cc@localhost:5434/cc
 # Opsional untuk `prisma migrate dev`:
 # SHADOW_DATABASE_URL=postgresql://cc:cc@localhost:5434/cc_shadow
 
-# Better Auth (belum di-scaffold)
-BETTER_AUTH_SECRET=change-me-min-32-characters
-BETTER_AUTH_URL=http://localhost:5173
+# SSO MAW Group (OIDC client)
+SSO_ISSUER=http://localhost:3000/api/auth
+SSO_CLIENT_ID=
+SSO_CLIENT_SECRET=
+SSO_REDIRECT_URI=http://localhost:5173/api/auth/sso/callback
+SSO_AUDIENCE=http://localhost:5173
+SSO_POST_LOGOUT_REDIRECT_URI=http://localhost:5173/login
+AUTH_SESSION_TTL_SECONDS=43200
+
 JWT_ISSUER=http://localhost:3000
 JWT_AUDIENCE=cc-api
 
@@ -309,9 +352,10 @@ Detail ada di [docs/planning/README.md](docs/planning/README.md).
 
 ## 13. Keamanan
 
-- Password dan sesi: dikelola **Better Auth** (cookie HttpOnly, Secure, SameSite; `expiresIn`/`updateAge`).
-- 2FA: plugin Better Auth; diaktifkan untuk administrator.
-- Verifikasi email: Better Auth; dapat diwajibkan sebelum akses.
+- Password dan SSO: dikelola layanan **SSO MAW Group**; Command Center tidak menyimpan password.
+- Sesi lokal: cookie opaque HttpOnly/Secure/SameSite=Lax, token di-hash di database, `state`/`nonce`/PKCE `S256` diverifikasi di callback, ID token diverifikasi ke JWKS SSO.
+- 2FA dan verifikasi akun: ditegakkan oleh layanan SSO.
+- Logout: cookie lokal dihapus lebih dulu, lalu browser diarahkan ke `end-session` SSO.
 - Otorisasi: permission per aksi + scope unit; default deny.
 - Service-to-service: OAuth2 client credentials, JWT 15 menit.
 - Rate limit: 120 request/menit per client; burst 240.

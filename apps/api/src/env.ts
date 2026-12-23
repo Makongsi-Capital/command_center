@@ -41,6 +41,14 @@ const envSchema = z.object({
   // Comma-separated list. cc-web runs on a different origin in development.
   CORS_ORIGINS: z.string().min(1).default('http://localhost:5173'),
   DATABASE_URL: z.string().min(1).optional(),
+  // OIDC client registration for the external SSO (see ../../SSO/docs/plans/05-client-integration.md).
+  SSO_ISSUER: z.string().url().optional(),
+  SSO_CLIENT_ID: z.string().min(1).optional(),
+  SSO_CLIENT_SECRET: z.string().min(1).optional(),
+  SSO_REDIRECT_URI: z.string().url().optional(),
+  SSO_AUDIENCE: z.string().url().optional(),
+  SSO_POST_LOGOUT_REDIRECT_URI: z.string().url().optional(),
+  AUTH_SESSION_TTL_SECONDS: z.coerce.number().int().min(60).max(43200).default(43200),
 });
 
 export type Env = z.infer<typeof envSchema>;
