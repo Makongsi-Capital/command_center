@@ -9,6 +9,8 @@ export interface AuthTransaction {
   verifier: string;
   returnTo: string;
   exp: number;
+  /** True when the flow was started with `prompt=none` (silent re-auth). */
+  silent: boolean;
 }
 
 function hasControlCharacters(value: string): boolean {
@@ -26,13 +28,17 @@ export function sanitizeReturnTo(value: string | null | undefined): string {
   return value;
 }
 
-export function createAuthTransaction(returnTo?: string | null): AuthTransaction {
+export function createAuthTransaction(
+  returnTo?: string | null,
+  options: { silent?: boolean } = {},
+): AuthTransaction {
   return {
     state: randomToken(24),
     nonce: randomToken(24),
     verifier: randomToken(32),
     returnTo: sanitizeReturnTo(returnTo),
     exp: Math.floor(Date.now() / 1000) + TX_TTL_SECONDS,
+    silent: options.silent === true,
   };
 }
 
@@ -69,7 +75,8 @@ export function openTransaction(
       typeof parsed.verifier !== 'string' ||
       typeof parsed.returnTo !== 'string' ||
       typeof parsed.exp !== 'number' ||
-      parsed.exp <= nowSeconds
+      parsed.exp <= nowSeconds ||
+      (parsed.silent !== undefined && typeof parsed.silent !== 'boolean')
     ) {
       return null;
     }
@@ -80,6 +87,7 @@ export function openTransaction(
       verifier: parsed.verifier,
       returnTo: sanitizeReturnTo(parsed.returnTo),
       exp: parsed.exp,
+      silent: parsed.silent === true,
     };
   } catch {
     return null;

@@ -182,10 +182,16 @@ Command Center adalah klien OIDC untuk layanan SSO (`../SSO`). Alur login ada di
 
 | Endpoint | Fungsi |
 |---|---|
-| `GET /api/auth/sso/login?redirectTo=…` | Redirect ke `/oauth2/authorize` SSO (PKCE S256, `state`/`nonce` disimpan di cookie bertanda tangan) |
-| `GET /api/auth/sso/callback` | Verifikasi `state`/`iss`/ID token (JWKS), tukar kode, ambil UserInfo, petakan user lokal, buat sesi |
-| `GET /api/auth/get-session` | Sesi aktif untuk `cc-web` |
+| `GET /api/auth/sso/login?redirectTo=…` | Redirect ke `/oauth2/authorize` SSO (PKCE S256, `state`/`nonce` disimpan di cookie bertanda tangan; `prompt=none` untuk silent re-auth) |
+| `GET /api/auth/sso/callback` | Verifikasi `state`/`iss`/ID token (JWKS), tukar kode, ambil UserInfo, petakan user lokal, buat sesi (refresh token disimpan server-side) |
+| `GET /api/auth/sso/status` | Apakah SSO terkonfigurasi (`{ configured }`), tanpa data sensitif |
+| `GET /api/auth/get-session` | Sesi aktif untuk `cc-web`; menyegarkan access token via refresh token bila perlu |
 | `POST /api/auth/sign-out` | Hapus sesi lokal lalu arahkan ke `end-session` SSO |
+
+Halaman `/login` mencoba `prompt=none` lebih dulu bila SSO terkonfigurasi, sehingga pengguna
+dengan sesi SSO aktif langsung masuk tanpa melihat form login. Access token disegarkan
+server-side (single-flight) selama sesi lokal masih valid; umur sesi lokal tetap dibatasi oleh
+`AUTH_SESSION_TTL_SECONDS`/ID token sehingga logout terpusat tetap efektif.
 
 Daftarkan klien sekali di layanan SSO (production maupun development):
 

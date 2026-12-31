@@ -41,6 +41,10 @@ monorepo, sehingga satu konfigurasi bisa dipakai bersama admin.
 | `GET /v1/audit` / `GET /v1/notifications` | Audit log dan notifikasi |
 | `GET /docs` / `GET /docs/json` | Dokumentasi OpenAPI (Scalar) dan dokumen 3.1 |
 
+Autentikasi SSO (`/api/auth/*`): `GET /sso/login` (mendukung `prompt=none` untuk silent auth),
+`GET /sso/callback`, `GET /sso/status`, `GET /get-session` (menyegarkan token via refresh token
+bila perlu), `POST /sign-out`.
+
 ## Variabel environment
 
 | Variabel | Default | Fungsi |
@@ -97,6 +101,9 @@ apps/api/
   hanya unit yang ditugaskan. Tanpa konfigurasi SSO (development bypass) auth guard nonaktif.
 - **Audit** aksi sensitif (login/logout, mutasi unit) memakai `writeAudit()` (`src/lib/audit.ts`);
   kegagalan audit dicatat sebagai warning dan tidak memblokir request.
+- **Sesi SSO** menyimpan `access_token`/`refresh_token` di `user_sessions` (server-side, tidak
+  pernah dikirim ke browser). Access token disegarkan single-flight saat kedaluwarsa; sesi lokal
+  yang sudah kedaluwarsa tidak dihidupkan ulang agar logout SSO tetap berlaku.
 - **Cache BU** (`cache_*`) bukan sumber kebenaran; semua baris membawa `source_unit`, `source_id`,
   `source_version`, dan `synced_at`.
 

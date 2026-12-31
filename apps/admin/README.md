@@ -108,5 +108,6 @@ subpath import `#lib/*` yang dideklarasikan di `package.json`.
 - Aksi backend yang sudah terhubung: form sinkronisasi integrasi
   (`POST /v1/integrations/sync`, membuat `sync_runs` berstatus `QUEUED`), yang menjadi no-op
   berpesan di mode demo; serta mutasi registry unit di atas.
-- Autentikasi memakai SSO MAW Group; `DEV_AUTH_BYPASS` hanya fallback development.
+- Autentikasi memakai SSO MAW Group; `/login` mencoba silent auth (`prompt=none`) bila SSO
+  terkonfigurasi sebelum menampilkan tombol masuk. `DEV_AUTH_BYPASS` hanya fallback development.
 - Tema mengikuti referensi visual klien: sidebar teal gelap, kartu putih, sage, aksen rust.

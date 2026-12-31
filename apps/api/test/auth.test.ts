@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import type { DatabaseClient } from '@cc/db';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createApp } from '../src/app';
 import { parseEnv } from '../src/env';
@@ -8,9 +9,11 @@ import {
   exchangeAuthorizationCode,
   fetchUserInfo,
   getDiscovery,
+  refreshAccessToken,
   resetOidcCache,
   verifyIdToken,
 } from '../src/lib/auth/oidc';
+import { maybeRefreshSession, resetRefreshState } from '../src/lib/auth/refresh';
 import { mapSsoRole } from '../src/lib/auth/roles';
 import {
   createAuthTransaction,
@@ -75,6 +78,29 @@ beforeAll(async () => {
         }
 
         const body = new URLSearchParams(await request.text());
+        if (body.get('grant_type') === 'refresh_token') {
+          if (body.get('refresh_token') !== 'refresh-123' || body.get('resource') !== AUDIENCE) {
+            return json({ error: 'invalid_grant' }, 400);
+          }
+
+          const refreshedIdToken = await new SignJWT({ sub: 'sub-123', role: 'admin' })
+            .setProtectedHeader({ alg: 'EdDSA', kid: 'test-key' })
+            .setIssuer(`${base}/api/auth`)
+            .setAudience(CLIENT_ID)
+            .setIssuedAt()
+            .setExpirationTime('10m')
+            .sign(privateKey);
+
+          return json({
+            access_token: 'access-new',
+            id_token: refreshedIdToken,
+            refresh_token: 'refresh-new',
+            token_type: 'Bearer',
+            expires_in: 900,
+            scope: 'openid profile email role',
+          });
+        }
+
         if (
           body.get('grant_type') !== 'authorization_code' ||
           body.get('code') !== 'good-code' ||
@@ -129,6 +155,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   resetOidcCache();
+  resetRefreshState();
   server.stop(true);
 });
 
@@ -212,6 +239,19 @@ describe('SSO helpers', () => {
     const profile = await fetchUserInfo(config, discovery, tokens.access_token);
     expect(profile).toMatchObject({ sub: 'sub-123', email: 'alice@mawgroup.co.id', name: 'Alice' });
   });
+
+  it('refreshes an access token with the refresh token grant', async () => {
+    const config = resolveSsoConfig(testEnv());
+    if (!config) throw new Error('sso config missing');
+
+    const discovery = await getDiscovery(config);
+    const tokens = await refreshAccessToken(config, discovery, 'refresh-123');
+
+    expect(tokens.access_token).toBe('access-new');
+    expect(tokens.refresh_token).toBe('refresh-new');
+    expect(typeof tokens.id_token).toBe('string');
+    await expect(refreshAccessToken(config, discovery, 'wrong')).rejects.toThrow();
+  });
 });
 
 describe('SSO auth routes', () => {
@@ -277,5 +317,136 @@ describe('SSO auth routes', () => {
 
     const health = await app.handle(new Request('http://localhost/v1/health'));
     expect(health.status).toBe(200);
+  });
+});
+
+describe('session token refresh', () => {
+  it('refreshes and stores rotated tokens for a still-valid session', async () => {
+    resetRefreshState();
+    const env = testEnv();
+    const config = resolveSsoConfig(env);
+    if (!config) throw new Error('sso config missing');
+
+    const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+    const db = {
+      userSession: {
+        update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          updates.push(args);
+          return args;
+        },
+      },
+    } as unknown as DatabaseClient;
+
+    const refreshed = await maybeRefreshSession(
+      db,
+      config,
+      {
+        id: 'sess-1',
+        refreshToken: 'refresh-123',
+        accessToken: 'access-old',
+        accessTokenExpiresAt: new Date(Date.now() - 1000),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+      createLogger(env),
+    );
+
+    expect(refreshed).toBe(true);
+    expect(updates).toHaveLength(1);
+    const data = updates[0]?.data ?? {};
+    expect(data.accessToken).toBe('access-new');
+    expect(data.refreshToken).toBe('refresh-new');
+    expect(typeof data.idToken).toBe('string');
+    expect(data.accessTokenExpiresAt).toBeInstanceOf(Date);
+    expect((data.accessTokenExpiresAt as Date).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('skips refresh when the access token is fresh or the session has expired', async () => {
+    resetRefreshState();
+    const env = testEnv();
+    const config = resolveSsoConfig(env);
+    if (!config) throw new Error('sso config missing');
+
+    let updates = 0;
+    const db = {
+      userSession: {
+        update: async () => {
+          updates += 1;
+          return {};
+        },
+      },
+    } as unknown as DatabaseClient;
+
+    const fresh = await maybeRefreshSession(
+      db,
+      config,
+      {
+        id: 's1',
+        refreshToken: 'refresh-123',
+        accessToken: 'access-fresh',
+        accessTokenExpiresAt: new Date(Date.now() + 120_000),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+      createLogger(env),
+    );
+    const expired = await maybeRefreshSession(
+      db,
+      config,
+      {
+        id: 's2',
+        refreshToken: 'refresh-123',
+        accessToken: 'access-old',
+        accessTokenExpiresAt: new Date(Date.now() - 1000),
+        expiresAt: new Date(Date.now() - 1000),
+      },
+      createLogger(env),
+    );
+
+    expect(fresh).toBe(false);
+    expect(expired).toBe(false);
+    expect(updates).toBe(0);
+  });
+});
+
+describe('silent auth and SSO status', () => {
+  it('reports whether SSO is configured without exposing secrets', async () => {
+    const env = testEnv();
+    const app = createApp({ env, logger: createLogger(env) });
+    const response = await app.handle(new Request('http://localhost/api/auth/sso/status'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ configured: true });
+
+    const noSso = parseEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+    const unconfigured = createApp({ env: noSso, logger: createLogger(noSso) });
+    const off = await unconfigured.handle(new Request('http://localhost/api/auth/sso/status'));
+    expect(await off.json()).toEqual({ configured: false });
+  });
+
+  it('starts a prompt=none authorize flow and preserves silent marker on errors', async () => {
+    const env = testEnv();
+    const app = createApp({ env, logger: createLogger(env) });
+
+    const login = await app.handle(
+      new Request('http://localhost/api/auth/sso/login?redirectTo=/units&prompt=none'),
+    );
+    expect(login.status).toBe(303);
+    const location = new URL(login.headers.get('location') ?? '');
+    expect(location.searchParams.get('prompt')).toBe('none');
+
+    const cookie = login.headers.get('set-cookie') ?? '';
+    const cookiePair = cookie.split(';')[0] ?? '';
+    const value = decodeURIComponent(cookiePair.split('=')[1] ?? '');
+    const tx = openTransaction(value, CLIENT_SECRET);
+    expect(tx?.silent).toBe(true);
+
+    const callback = await app.handle(
+      new Request(
+        `http://localhost/api/auth/sso/callback?state=${tx?.state}&iss=${encodeURIComponent(issuer)}&error=login_required`,
+        { headers: { cookie: cookiePair } },
+      ),
+    );
+    expect(callback.status).toBe(303);
+    expect(callback.headers.get('location')).toBe(
+      'http://localhost:5173/login?sso_error=login_required&silent=1',
+    );
   });
 });

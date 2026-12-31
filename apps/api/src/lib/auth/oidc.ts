@@ -21,6 +21,15 @@ export interface TokenResponse {
   scope?: string;
 }
 
+export interface RefreshTokenResponse {
+  access_token: string;
+  id_token?: string;
+  refresh_token?: string;
+  token_type: string;
+  expires_in: number;
+  scope?: string;
+}
+
 export interface IdTokenClaims extends JWTPayload {
   sub?: string;
   nonce?: string;
@@ -89,6 +98,7 @@ export function buildAuthorizeUrl(
   config: SsoConfig,
   discovery: OidcDiscovery,
   tx: AuthTransaction,
+  options: { prompt?: string } = {},
 ): string {
   const url = new URL(discovery.authorization_endpoint);
   url.searchParams.set('response_type', 'code');
@@ -100,6 +110,7 @@ export function buildAuthorizeUrl(
   url.searchParams.set('code_challenge_method', 'S256');
   url.searchParams.set('resource', config.audience);
   url.searchParams.set('nonce', tx.nonce);
+  if (options.prompt) url.searchParams.set('prompt', options.prompt);
   return url.toString();
 }
 
@@ -145,6 +156,47 @@ export async function exchangeAuthorizationCode(
   }
 
   return tokens as TokenResponse;
+}
+
+export async function refreshAccessToken(
+  config: SsoConfig,
+  discovery: OidcDiscovery,
+  refreshToken: string,
+): Promise<RefreshTokenResponse> {
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    resource: config.audience,
+  });
+  const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');
+
+  const response = await fetch(discovery.token_endpoint, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      authorization: `Basic ${basic}`,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body,
+  });
+
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const errorBody = (await response.json()) as { error?: string };
+      detail = errorBody.error ? `: ${errorBody.error}` : '';
+    } catch {
+      // Respons error bukan JSON; cukup status.
+    }
+    throw new Error(`Refresh token SSO gagal (${response.status})${detail}.`);
+  }
+
+  const tokens = (await response.json()) as Partial<RefreshTokenResponse>;
+  if (typeof tokens.access_token !== 'string') {
+    throw new Error('Respons refresh SSO tidak memuat access_token.');
+  }
+
+  return tokens as RefreshTokenResponse;
 }
 
 export async function verifyIdToken(

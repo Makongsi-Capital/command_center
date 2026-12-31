@@ -11,6 +11,7 @@ import {
   getEndSessionEndpoint,
   verifyIdToken,
 } from '../lib/auth/oidc';
+import { maybeRefreshSession } from '../lib/auth/refresh';
 import {
   SESSION_COOKIE,
   TX_COOKIE,
@@ -32,10 +33,11 @@ import type { AppLogger } from '../lib/logger';
 
 const ERROR_CODES = /^[a-z0-9_]{1,64}$/;
 
-function errorRedirect(config: SsoConfig, code: string, cookie?: string): Response {
+function errorRedirect(config: SsoConfig, code: string, cookie?: string, silent = false): Response {
   const safeCode = ERROR_CODES.test(code) ? code : 'sso_error';
   const url = new URL('/login', config.adminOrigin);
   url.searchParams.set('sso_error', safeCode);
+  if (silent) url.searchParams.set('silent', '1');
 
   const response = new Response(null, {
     status: 303,
@@ -60,17 +62,21 @@ export function authRoutes(env: Env, logger: AppLogger) {
   const db = () => getDatabase();
 
   return new Elysia({ name: 'auth', prefix: '/api/auth', tags: ['auth'] })
+    .get('/sso/status', () => jsonResponse({ configured: Boolean(config) }))
     .get('/sso/login', async ({ request }) => {
       if (!config) {
         return jsonResponse({ error: 'sso_not_configured' }, 503);
       }
 
       const url = new URL(request.url);
-      const tx = createAuthTransaction(url.searchParams.get('redirectTo'));
+      const silent = url.searchParams.get('prompt') === 'none';
+      const tx = createAuthTransaction(url.searchParams.get('redirectTo'), { silent });
 
       try {
         const discovery = await getDiscovery(config);
-        const authorizeUrl = buildAuthorizeUrl(config, discovery, tx);
+        const authorizeUrl = buildAuthorizeUrl(config, discovery, tx, {
+          ...(silent ? { prompt: 'none' } : {}),
+        });
 
         return new Response(null, {
           status: 303,
@@ -102,24 +108,25 @@ export function authRoutes(env: Env, logger: AppLogger) {
       const txCookie = readCookie(request, TX_COOKIE);
       const tx = txCookie ? openTransaction(txCookie, config.clientSecret) : null;
       if (!tx) return errorRedirect(config, 'invalid_state', clearTxCookie);
+      const silent = tx.silent;
 
       const url = new URL(request.url);
       const state = url.searchParams.get('state');
       if (!state || !timingSafeEqualStrings(state, tx.state)) {
-        return errorRedirect(config, 'invalid_state', clearTxCookie);
+        return errorRedirect(config, 'invalid_state', clearTxCookie, silent);
       }
 
       if (url.searchParams.get('iss') !== config.issuer) {
-        return errorRedirect(config, 'invalid_issuer', clearTxCookie);
+        return errorRedirect(config, 'invalid_issuer', clearTxCookie, silent);
       }
 
       const oauthError = url.searchParams.get('error');
       if (oauthError) {
-        return errorRedirect(config, oauthError, clearTxCookie);
+        return errorRedirect(config, oauthError, clearTxCookie, silent);
       }
 
       const code = url.searchParams.get('code');
-      if (!code) return errorRedirect(config, 'missing_code', clearTxCookie);
+      if (!code) return errorRedirect(config, 'missing_code', clearTxCookie, silent);
 
       try {
         const discovery = await getDiscovery(config);
@@ -148,6 +155,9 @@ export function authRoutes(env: Env, logger: AppLogger) {
         const { token } = await createSession(db(), {
           userId: user.id,
           idToken: tokens.id_token,
+          accessToken: tokens.access_token,
+          accessTokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+          refreshToken: tokens.refresh_token ?? null,
           ttlSeconds,
         });
 
@@ -177,7 +187,7 @@ export function authRoutes(env: Env, logger: AppLogger) {
       } catch (error) {
         const flowCode = error instanceof AuthFlowError ? error.code : 'sso_callback_failed';
         logger.warn({ err: error, code: flowCode }, 'sso callback failed');
-        return errorRedirect(config, flowCode, clearTxCookie);
+        return errorRedirect(config, flowCode, clearTxCookie, silent);
       }
     })
     .get('/get-session', async ({ request }) => {
@@ -191,6 +201,8 @@ export function authRoutes(env: Env, logger: AppLogger) {
       if (session.user.profile?.status === 'SUSPENDED') {
         return jsonResponse({ user: null });
       }
+
+      await maybeRefreshSession(db(), config, session, logger);
 
       return jsonResponse({ user: toSessionUser(session.user) });
     })

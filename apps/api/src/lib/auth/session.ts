@@ -46,7 +46,14 @@ export function hashSessionToken(token: string): string {
 
 export async function createSession(
   db: DatabaseClient,
-  input: { userId: string; idToken: string | null; ttlSeconds: number },
+  input: {
+    userId: string;
+    idToken: string | null;
+    accessToken?: string | null;
+    accessTokenExpiresAt?: Date | null;
+    refreshToken?: string | null;
+    ttlSeconds: number;
+  },
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + input.ttlSeconds * 1000);
@@ -56,6 +63,9 @@ export async function createSession(
       userId: input.userId,
       tokenHash: hashSessionToken(token),
       idToken: input.idToken,
+      accessToken: input.accessToken ?? null,
+      accessTokenExpiresAt: input.accessTokenExpiresAt ?? null,
+      refreshToken: input.refreshToken ?? null,
       expiresAt,
     },
   });
