@@ -70,7 +70,12 @@ export async function findSession(db: DatabaseClient, token: string) {
       user: {
         include: {
           profile: true,
-          unitRoles: { include: { role: true, unit: true } },
+          unitRoles: {
+            include: {
+              role: { include: { permissions: { include: { permission: true } } } },
+              unit: true,
+            },
+          },
         },
       },
     },

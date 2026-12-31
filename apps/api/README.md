@@ -23,6 +23,9 @@ monorepo, sehingga satu konfigurasi bisa dipakai bersama admin.
 | `GET /v1/health` | Liveness |
 | `GET /v1/health/ready` | Readiness + probe PostgreSQL |
 | `GET /v1/units` | Registry unit |
+| `POST /v1/units` | Daftarkan unit baru (`unit.write`, diaudit) |
+| `PATCH /v1/units/:code` | Perbarui data unit (`unit.write`, diaudit) |
+| `DELETE /v1/units/:code` | Hapus unit dari registry (`unit.write`, diaudit) |
 | `GET /v1/integrations` | Status integrasi per unit |
 | `POST /v1/integrations/sync` | Antrekan sinkronisasi (`202`, diproses worker) |
 | `GET /v1/group/summary` | Ringkasan konsolidasi grup |
@@ -89,6 +92,11 @@ apps/api/
 - **DTO** diambil dari `@cc/contracts`; frontend memakai paket yang sama secara type-only.
 - **Database** diakses lewat `getDatabase()`. Tanpa `DATABASE_URL`, route data mengembalikan `503`
   dan readiness melaporkan `degraded`.
+- **Otorisasi** memakai permission per aksi (`unit.write`, dst.) + scope unit lewat
+  `assertPermission()` (`src/lib/auth/principal.ts`); `system_admin` mencakup semua unit, role lain
+  hanya unit yang ditugaskan. Tanpa konfigurasi SSO (development bypass) auth guard nonaktif.
+- **Audit** aksi sensitif (login/logout, mutasi unit) memakai `writeAudit()` (`src/lib/audit.ts`);
+  kegagalan audit dicatat sebagai warning dan tidak memblokir request.
 - **Cache BU** (`cache_*`) bukan sumber kebenaran; semua baris membawa `source_unit`, `source_id`,
   `source_version`, dan `synced_at`.
 
@@ -103,5 +111,5 @@ apps/api/
 
 ## Berikutnya
 
-Better Auth (`/api/auth/*`), guard permission per route, endpoint tulis (CRUD unit/user/role/KPI),
-integrasi OAuth2 ke BU, dan worker pg-boss untuk memproses `sync_runs` berstatus `QUEUED`.
+Endpoint tulis untuk user/role/KPI/request, webhook L2/command L3, serta rekonsiliasi harian.
+Worker pg-boss (`apps/worker`) sudah memproses `sync_runs` berstatus `QUEUED` dan mengisi cache.

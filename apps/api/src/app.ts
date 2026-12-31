@@ -6,7 +6,7 @@ import { configureDatabase } from './lib/db';
 import { authGuard } from './lib/auth/guard';
 import { errorHandler, requestIdPlugin, requestLogger } from './lib/http/plugins';
 import { type AppLogger, createLogger } from './lib/logger';
-import { v1Routes } from './routes';
+import { createV1Routes } from './routes';
 import { authRoutes } from './routes/auth';
 
 export interface CreateAppOptions {
@@ -62,6 +62,6 @@ export function createApp({ env, logger = createLogger(env) }: CreateAppOptions)
     )
     .use(authRoutes(env, logger))
     .use(authGuard(env))
-    .use(v1Routes)
+    .use(createV1Routes(logger))
     .use(requestLogger(logger));
 }

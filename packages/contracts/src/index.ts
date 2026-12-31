@@ -21,6 +21,27 @@ export interface Unit {
   open_errors: number;
 }
 
+export interface UnitCreateInput {
+  code: string;
+  name: string;
+  slug?: string;
+  type: string;
+  status?: UnitStatus;
+  app_url?: string;
+  capabilities?: string[];
+  openapi_version?: string | null;
+}
+
+export interface UnitUpdateInput {
+  name?: string;
+  slug?: string;
+  type?: string;
+  status?: UnitStatus;
+  app_url?: string;
+  capabilities?: string[];
+  openapi_version?: string | null;
+}
+
 export interface Alert {
   id: string;
   severity: 'info' | 'warning' | 'critical';

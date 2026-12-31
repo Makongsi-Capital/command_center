@@ -8,9 +8,15 @@
   import Table from '#lib/components/Table.svelte';
   import { formatIdr, formatNumber, formatPercent, relativeTime } from '#lib/utils/format.ts';
 
-  let { data } = $props();
+  let { data, form } = $props();
+  let showEdit = $state(false);
 
   const unit = $derived(data.unit);
+  const canManage = $derived(data.user?.roles?.includes('system_admin') ?? false);
+  const feedback = $derived(
+    (form ?? null) as { action?: string; message?: string; success?: boolean } | null,
+  );
+  const statuses = ['ACTIVE', 'CONFORMANT', 'PENDING', 'UNREGISTERED', 'SUSPENDED'];
   const integration = $derived(data.integration);
   const finance = $derived(data.finance);
   const margin = $derived(
@@ -40,6 +46,16 @@
     <button
       type="button"
       class="btn btn-outline btn-sm"
+      disabled={!canManage}
+      title={canManage ? 'Ubah data unit' : 'Butuh permission unit.write'}
+      onclick={() => (showEdit = !showEdit)}
+    >
+      <Icon icon="lucide:pencil" size={15} />
+      Ubah unit
+    </button>
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
       disabled
       title="Uji koneksi tersedia setelah cc-api aktif"
     >
@@ -50,6 +66,78 @@
 </PageHeader>
 
 <DemoNotice demo={data.demo} error={data.error} />
+
+{#if feedback?.message}
+  <div
+    class="alert mb-4 py-2 text-xs"
+    class:alert-success={feedback.success}
+    class:alert-error={!feedback.success}
+    role="status"
+  >
+    {feedback.message}
+  </div>
+{/if}
+
+{#if showEdit}
+  <div class="mb-4">
+    <Panel title="Ubah unit" description="Perbarui identitas dan status registry unit.">
+      <form method="POST" action="?/update" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Nama</span>
+          <input
+            name="name"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            value={unit.name}
+            required
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Jenis</span>
+          <input
+            name="type"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            value={unit.type}
+            required
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Status</span>
+          <select
+            name="status"
+            class="select select-sm rounded-field border-base-300 bg-base-100"
+            value={unit.status}
+          >
+            {#each statuses as option}
+              <option value={option}>{option}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">URL aplikasi</span>
+          <input
+            name="app_url"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            value={unit.app_url}
+          />
+        </label>
+        <label class="form-control sm:col-span-2">
+          <span class="label-text text-xs font-semibold">Kapabilitas (pisahkan koma)</span>
+          <input
+            name="capabilities"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            value={unit.capabilities.join(', ')}
+          />
+        </label>
+        <div class="flex items-center justify-end gap-2 sm:col-span-2 lg:col-span-3">
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showEdit = false)}>
+            Batal
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm">Simpan perubahan</button>
+        </div>
+      </form>
+    </Panel>
+  </div>
+{/if}
 
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
   <StatCard

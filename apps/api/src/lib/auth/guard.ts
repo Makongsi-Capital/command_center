@@ -3,7 +3,7 @@ import type { Env } from '../../env';
 import { getDatabase } from '../db';
 import { unauthenticated } from '../http/errors';
 import { resolveSsoConfig } from './config';
-import { verifyAccessToken } from './oidc';
+import { principalFromUser, resolveBearerPrincipal, setPrincipal } from './principal';
 import { SESSION_COOKIE, findSession, readCookie } from './session';
 
 const PUBLIC_PATHS = new Set(['/v1/health', '/v1/health/ready']);
@@ -31,6 +31,7 @@ export function authGuard(env: Env) {
           session.expiresAt.getTime() > Date.now() &&
           session.user.profile?.status !== 'SUSPENDED'
         ) {
+          setPrincipal(request, principalFromUser(session.user));
           return;
         }
       }
@@ -38,8 +39,11 @@ export function authGuard(env: Env) {
       const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
       if (bearer) {
         try {
-          await verifyAccessToken(config, bearer);
-          return;
+          const principal = await resolveBearerPrincipal(getDatabase(), config, bearer);
+          if (principal) {
+            setPrincipal(request, principal);
+            return;
+          }
         } catch {
           // Token tidak valid; lanjut ke 401.
         }

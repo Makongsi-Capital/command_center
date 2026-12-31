@@ -1,5 +1,5 @@
-import { error } from '@sveltejs/kit';
-import { fetchOrDemo } from '#lib/server/api.ts';
+import { error, fail } from '@sveltejs/kit';
+import { ApiError, apiPatch, fetchOrDemo } from '#lib/server/api.ts';
 import {
   demoFinance,
   demoIntegrations,
@@ -7,7 +7,8 @@ import {
   demoRequests,
   demoUnits,
 } from '#lib/server/demo.ts';
-import type { PageServerLoad } from './$types';
+import { isDemoMode } from '#lib/server/session.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
   const [units, integrations, finance, projects, requests] = await Promise.all([
@@ -38,4 +39,47 @@ export const load: PageServerLoad = async (event) => {
     demo: units.demo || integrations.demo,
     error: units.error ?? integrations.error,
   };
+};
+
+function text(formData: FormData, key: string): string {
+  return String(formData.get(key) ?? '').trim();
+}
+
+export const actions: Actions = {
+  update: async (event) => {
+    const formData = await event.request.formData();
+    const name = text(formData, 'name');
+    const type = text(formData, 'type');
+    const status = text(formData, 'status');
+    const appUrl = text(formData, 'app_url');
+    const capabilities = text(formData, 'capabilities')
+      .split(',')
+      .map((capability) => capability.trim())
+      .filter(Boolean);
+
+    if (!name || !type) {
+      return fail(422, { action: 'update', message: 'Nama dan jenis unit wajib diisi.' });
+    }
+
+    if (isDemoMode()) {
+      return fail(400, { action: 'update', message: 'Mode demo: perubahan tidak disimpan.' });
+    }
+
+    try {
+      await apiPatch(event, `/v1/units/${encodeURIComponent(event.params.code)}`, {
+        name,
+        type,
+        status,
+        app_url: appUrl,
+        capabilities,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        return fail(err.status, { action: 'update', message: err.message });
+      }
+      throw err;
+    }
+
+    return { action: 'update', success: true, message: 'Unit berhasil diperbarui.' };
+  },
 };

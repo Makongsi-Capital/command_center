@@ -5,7 +5,9 @@ Aplikasi tata kelola grup untuk **MAW Group** — satu pintu bagi Direksi dan ad
 > **Status:** Admin (`apps/admin`) dan API (`apps/api`) sudah terhubung ke PostgreSQL melalui
 > Prisma 7 (`packages/db`). Kontrak DTO dibagi lewat `packages/contracts`; admin membaca data nyata
 > dari cc-api (mode demo tetap tersedia untuk development offline). Login memakai **SSO MAW Group**
-> (OIDC authorization code + PKCE, sesi lokal tersimpan di database). Worker belum di-scaffold.
+> (OIDC authorization code + PKCE, sesi lokal tersimpan di database). Worker (`apps/worker`,
+> pg-boss) memproses `sync_runs` terantre: membaca change feed L1 BU, mengisi cache, dan
+> memperbarui cursor.
 
 ---
 
@@ -98,7 +100,7 @@ command-center/
 ├── apps/
 │   ├── admin/        # SvelteKit (UI + SSR) — scaffold tersedia; disebut cc-web di dokumen
 │   ├── api/          # ElysiaJS (CC API) — health, envelope, error, OpenAPI, endpoint baca Prisma
-│   └── worker/       # pg-boss consumer — belum di-scaffold
+│   └── worker/       # pg-boss consumer — sinkronisasi change feed L1 BU
 ├── packages/
 │   ├── db/           # Prisma 7: schema, migrations, seed, client (tersedia)
 │   ├── contracts/    # DTO bersama untuk cc-api dan cc-web, type-only (tersedia)
@@ -207,21 +209,24 @@ Salin `CLIENT_ID`/`CLIENT_SECRET` yang dicetak sekali ke `.env`. Role `role` dar
 role Command Center (`superadmin`/`admin` → `system_admin`, `board`, `head_bu`, `manager`,
 `finance`, `user`/`viewer`/`read_only` → `read_only`); nilai lain ditolak. Pengguna pertama kali
 dicocokkan lewat `user.sso_sub`, lalu email; bila belum ada, dibuat dengan role hasil pemetaan di
-unit `GROUP`. Setelah SSO dikonfigurasi, route data `/v1/*` mewajibkan sesi atau Bearer access
-token SSO (kecuali `/v1/health*`).
+unit `GROUP`. Assignment role di `GROUP` disinkronkan ulang dari klaim `role` setiap login, sehingga
+perubahan role per-aplikasi di SSO (`bun src/scripts/app-role.ts --username … --client <clientId>
+--role …`) langsung berlaku. Setelah SSO dikonfigurasi, route data `/v1/*` mewajibkan sesi atau
+Bearer access token SSO (kecuali `/v1/health*`).
 
 ### Perintah utama
 
 | Perintah | Fungsi |
 |---|---|
-| `bun run dev` | Jalankan admin + cc-api (Bun watch) |
+| `bun run dev` | Jalankan admin + cc-api + cc-worker (Bun watch) |
 | `bun run dev:api` | Jalankan cc-api saja (port 3000) |
+| `bun run dev:worker` | Jalankan cc-worker saja |
 | `bun run build` | Build admin dengan Bun |
 | `bun run lint` | ESLint |
 | `bun run format` | Prettier (write) |
 | `bun run format:check` | Prettier check |
 | `bun run typecheck` | TypeScript check seluruh workspace |
-| `bun test` | Unit test cc-api |
+| `bun test` | Unit test cc-api + cc-worker |
 | `bun run --filter @cc/api test` | Test scaffold cc-api |
 | `bun run db:generate` | Generate Prisma Client |
 | `bun run db:migrate` | Migrasi development |
@@ -246,17 +251,14 @@ DATABASE_URL=postgresql://cc:cc@localhost:5434/cc
 # Opsional untuk `prisma migrate dev`:
 # SHADOW_DATABASE_URL=postgresql://cc:cc@localhost:5434/cc_shadow
 
-# SSO MAW Group (OIDC client)
-SSO_ISSUER=http://localhost:3000/api/auth
+# SSO MAW Group (OIDC client). Lihat ../SSO untuk alamat issuer aktual.
+SSO_ISSUER=https://auth.apps.internal/api/auth
 SSO_CLIENT_ID=
 SSO_CLIENT_SECRET=
 SSO_REDIRECT_URI=http://localhost:5173/api/auth/sso/callback
 SSO_AUDIENCE=http://localhost:5173
 SSO_POST_LOGOUT_REDIRECT_URI=http://localhost:5173/login
 AUTH_SESSION_TTL_SECONDS=43200
-
-JWT_ISSUER=http://localhost:3000
-JWT_AUDIENCE=cc-api
 
 ORIGIN=http://localhost:5173
 API_INTERNAL_URL=http://localhost:3000
@@ -265,6 +267,19 @@ DEV_AUTH_BYPASS=true
 
 INTEGRATION_TIMEOUT_MS=10000
 SYNC_INTERVAL_MINUTES=5
+# --- cc-worker ---
+SYNC_POLL_SECONDS=15
+SYNC_BATCH_SIZE=100
+SYNC_MAX_PAGES=20
+SYNC_MAX_RETRIES=5
+SYNC_RETRY_BASE_MS=500
+SYNC_OVERLAP_SECONDS=300
+PG_BOSS_SCHEMA=pgboss
+# OAuth2 client credentials Command Center → BU (opsional untuk development/mock).
+BU_AUTH_TOKEN_URL=
+BU_CLIENT_ID=
+BU_CLIENT_SECRET=
+BU_SCOPE=bu.read
 WEBHOOK_SECRET=change-me
 ```
 

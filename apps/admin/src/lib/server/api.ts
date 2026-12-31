@@ -43,19 +43,27 @@ export async function apiGet<T>(event: RequestEvent, path: string): Promise<T> {
   return body as T;
 }
 
-export async function apiPost<T>(
+async function apiWrite<T>(
   event: RequestEvent,
+  method: 'POST' | 'PATCH',
   path: string,
   payload?: unknown,
 ): Promise<T | null> {
   const response = await event.fetch(new URL(path, apiBaseUrl()), {
-    method: 'POST',
+    method,
     headers: { ...cookieHeader(event), 'content-type': 'application/json' },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status, `POST ${path} gagal (${response.status})`);
+    let detail = `${method} ${path} gagal (${response.status})`;
+    try {
+      const problem = (await response.json()) as { detail?: string };
+      if (problem?.detail) detail = `${problem.detail} (${response.status})`;
+    } catch {
+      // Respons bukan problem details; pakai pesan default.
+    }
+    throw new ApiError(response.status, detail);
   }
 
   if (response.status === 204) return null;
@@ -65,6 +73,22 @@ export async function apiPost<T>(
     return (body as Envelope<T>).data as T;
   }
   return body as T;
+}
+
+export function apiPost<T>(
+  event: RequestEvent,
+  path: string,
+  payload?: unknown,
+): Promise<T | null> {
+  return apiWrite<T>(event, 'POST', path, payload);
+}
+
+export function apiPatch<T>(
+  event: RequestEvent,
+  path: string,
+  payload?: unknown,
+): Promise<T | null> {
+  return apiWrite<T>(event, 'PATCH', path, payload);
 }
 
 /**

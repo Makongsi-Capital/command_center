@@ -41,6 +41,7 @@ export const icons = {
   'lucide:menu': 'icon-[lucide--menu]',
   'lucide:moon': 'icon-[lucide--moon]',
   'lucide:pause-circle': 'icon-[lucide--pause-circle]',
+  'lucide:pencil': 'icon-[lucide--pencil]',
   'lucide:percent': 'icon-[lucide--percent]',
   'lucide:plug': 'icon-[lucide--plug]',
   'lucide:plug-zap': 'icon-[lucide--plug-zap]',

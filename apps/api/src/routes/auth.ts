@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia';
 import type { Env } from '../env';
+import { writeAudit } from '../lib/audit';
 import { resolveSsoConfig, type SsoConfig } from '../lib/auth/config';
 import {
   buildAuthorizeUrl,
@@ -26,6 +27,7 @@ import {
 } from '../lib/auth/tx';
 import { AuthFlowError, resolveAppUser, toSessionUser } from '../lib/auth/users';
 import { getDatabase } from '../lib/db';
+import { getRequestId } from '../lib/http/request-id';
 import type { AppLogger } from '../lib/logger';
 
 const ERROR_CODES = /^[a-z0-9_]{1,64}$/;
@@ -149,6 +151,16 @@ export function authRoutes(env: Env, logger: AppLogger) {
           ttlSeconds,
         });
 
+        await writeAudit(db(), logger, {
+          request,
+          requestId: getRequestId(request),
+          action: 'auth.login',
+          entity: 'user',
+          entityId: user.id,
+          actor: { id: user.id, name: user.name },
+          after: { email: user.email },
+        });
+
         const response = new Response(null, {
           status: 303,
           headers: { location: tx.returnTo, 'cache-control': 'no-store' },
@@ -185,16 +197,33 @@ export function authRoutes(env: Env, logger: AppLogger) {
     .post('/sign-out', async ({ request }) => {
       const token = readCookie(request, SESSION_COOKIE);
       let idToken: string | null = null;
+      let signedOut: { id: string; name: string } | null = null;
 
       if (token) {
         try {
           const session = await findSession(db(), token);
           if (session) {
             idToken = session.idToken;
+            signedOut = { id: session.user.id, name: session.user.name };
             await db().userSession.deleteMany({ where: { id: session.id } });
           }
         } catch (error) {
           logger.warn({ err: error }, 'local session cleanup failed');
+        }
+      }
+
+      if (signedOut) {
+        try {
+          await writeAudit(db(), logger, {
+            request,
+            requestId: getRequestId(request),
+            action: 'auth.logout',
+            entity: 'user',
+            entityId: signedOut.id,
+            actor: signedOut,
+          });
+        } catch {
+          // Database dapat tidak tersedia saat sign-out; jangan blokir logout.
         }
       }
 

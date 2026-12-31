@@ -100,10 +100,13 @@ subpath import `#lib/*` yang dideklarasikan di `package.json`.
 
 ## Catatan scaffold
 
-- Tombol mutasi tulis (tambah unit, ubah status, ekspor) masih `disabled` sampai endpoint tulis
-  dan guard permission tersedia.
+- Registry unit sudah bisa ditulis oleh role `system_admin`: form "Tambah unit" di `/units` dan
+  "Ubah unit" di `/units/[code]` memanggil `POST /v1/units` dan `PATCH /v1/units/:code`
+  (permission `unit.write`, diaudit). Bila API menolak, pesan error ditampilkan di form.
+- Tombol mutasi tulis lain (ubah status/KPI/pengguna, request, ekspor) masih `disabled` sampai
+  endpoint tulis dan permission-nya tersedia.
 - Aksi backend yang sudah terhubung: form sinkronisasi integrasi
   (`POST /v1/integrations/sync`, membuat `sync_runs` berstatus `QUEUED`), yang menjadi no-op
-  berpesan di mode demo.
-- Autentikasi masih memakai `DEV_AUTH_BYPASS`; Better Auth belum dipasang di cc-api.
+  berpesan di mode demo; serta mutasi registry unit di atas.
+- Autentikasi memakai SSO MAW Group; `DEV_AUTH_BYPASS` hanya fallback development.
 - Tema mengikuti referensi visual klien: sidebar teal gelap, kartu putih, sage, aksen rust.

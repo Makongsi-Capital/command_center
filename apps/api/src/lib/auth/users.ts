@@ -33,6 +33,44 @@ export interface AppUserWithAccess {
   unitRoles: Array<{ role: { code: string }; unit: { code: string } }>;
 }
 
+async function loadGroupRole(db: DatabaseClient, mappedRole: string) {
+  const [role, unit] = await Promise.all([
+    db.role.findUnique({ where: { code: mappedRole } }),
+    db.unit.findUnique({ where: { code: 'GROUP' } }),
+  ]);
+  if (!role || !unit) {
+    throw new AuthFlowError(
+      'role_not_configured',
+      `Role ${mappedRole} atau unit GROUP belum tersedia di database.`,
+    );
+  }
+  return { role, unit };
+}
+
+/**
+ * The SSO `role` claim is the source of truth for the app-level role on every
+ * sign-in, including per-app role changes made in SSO. The GROUP assignment
+ * mirrors that single role; roles scoped to other units are left untouched.
+ */
+async function syncGroupRole(
+  db: DatabaseClient,
+  user: {
+    id: string;
+    unitRoles: Array<{ role: { code: string }; unit: { code: string } }>;
+  },
+  mappedRole: string,
+): Promise<boolean> {
+  const groupRoles = user.unitRoles.filter((assignment) => assignment.unit.code === 'GROUP');
+  if (groupRoles.length === 1 && groupRoles[0]?.role.code === mappedRole) return false;
+
+  const { role, unit } = await loadGroupRole(db, mappedRole);
+  await db.$transaction([
+    db.userUnitRole.deleteMany({ where: { userId: user.id, unitId: unit.id } }),
+    db.userUnitRole.create({ data: { userId: user.id, unitId: unit.id, roleId: role.id } }),
+  ]);
+  return true;
+}
+
 /**
  * Maps an SSO identity onto the local user table. The SSO `sub` is stored in
  * `user.sso_sub` and reused on every login; a pre-provisioned row may be
@@ -70,16 +108,7 @@ export async function resolveAppUser(db: DatabaseClient, identity: SsoIdentity) 
   }
 
   if (!user) {
-    const [role, unit] = await Promise.all([
-      db.role.findUnique({ where: { code: mappedRole } }),
-      db.unit.findUnique({ where: { code: 'GROUP' } }),
-    ]);
-    if (!role || !unit) {
-      throw new AuthFlowError(
-        'role_not_configured',
-        `Role ${mappedRole} atau unit GROUP belum tersedia di database.`,
-      );
-    }
+    const { role, unit } = await loadGroupRole(db, mappedRole);
 
     user = await db.user.create({
       data: {
@@ -107,6 +136,14 @@ export async function resolveAppUser(db: DatabaseClient, identity: SsoIdentity) 
       },
       include: userInclude,
     });
+
+    if (await syncGroupRole(db, user, mappedRole)) {
+      const refreshed = await db.user.findUnique({
+        where: { id: user.id },
+        include: userInclude,
+      });
+      if (refreshed) user = refreshed;
+    }
   }
 
   if (user.profile?.status === 'SUSPENDED') {

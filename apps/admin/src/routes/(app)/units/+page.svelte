@@ -9,10 +9,25 @@
   import type { UnitStatus } from '#lib/types.ts';
   import { relativeTime } from '#lib/utils/format.ts';
 
-  let { data } = $props();
+  let { data, form } = $props();
 
   let query = $state('');
   let status = $state<'ALL' | UnitStatus>('ALL');
+  let showCreate = $state(false);
+
+  type CreateForm = {
+    action?: string;
+    message?: string;
+    code?: string;
+    name?: string;
+    type?: string;
+    status?: string;
+    appUrl?: string;
+    capabilities?: string;
+  };
+
+  const createForm = $derived((form ?? {}) as CreateForm);
+  const canManage = $derived(data.user?.roles?.includes('system_admin') ?? false);
 
   const statuses: Array<'ALL' | UnitStatus> = [
     'ALL',
@@ -55,8 +70,9 @@
     <button
       type="button"
       class="btn btn-primary btn-sm"
-      disabled
-      title="Form tambah unit tersedia setelah cc-api aktif"
+      disabled={!canManage}
+      title={canManage ? 'Daftarkan unit baru' : 'Butuh permission unit.write'}
+      onclick={() => (showCreate = !showCreate)}
     >
       <Icon icon="lucide:plus" size={15} />
       Tambah unit
@@ -65,6 +81,83 @@
 </PageHeader>
 
 <DemoNotice demo={data.units.demo} error={data.units.error} />
+
+{#if showCreate}
+  <div class="mb-4">
+    <Panel title="Tambah unit" description="Daftarkan Business Unit baru pada registry.">
+      {#if createForm.message}
+        <div class="alert alert-error mb-3 py-2 text-xs" role="alert">{createForm.message}</div>
+      {/if}
+      <form method="POST" action="?/create" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Kode unit</span>
+          <input
+            name="code"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            placeholder="mis. BANGUN_NUSA"
+            value={createForm.code ?? ''}
+            required
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Nama</span>
+          <input
+            name="name"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            value={createForm.name ?? ''}
+            required
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Jenis</span>
+          <input
+            name="type"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            placeholder="mis. Konstruksi"
+            value={createForm.type ?? ''}
+            required
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Status</span>
+          <select
+            name="status"
+            class="select select-sm rounded-field border-base-300 bg-base-100"
+            value={createForm.status ?? 'PENDING'}
+          >
+            {#each statuses.filter((option) => option !== 'ALL') as option}
+              <option value={option}>{option}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">URL aplikasi</span>
+          <input
+            name="app_url"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            placeholder="https://…"
+            value={createForm.appUrl ?? ''}
+          />
+        </label>
+        <label class="form-control">
+          <span class="label-text text-xs font-semibold">Kapabilitas (pisahkan koma)</span>
+          <input
+            name="capabilities"
+            class="input input-sm rounded-field border-base-300 bg-base-100"
+            placeholder="projects, finance"
+            value={createForm.capabilities ?? ''}
+          />
+        </label>
+        <div class="flex items-center justify-end gap-2 sm:col-span-2 lg:col-span-3">
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showCreate = false)}>
+            Batal
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm">Simpan unit</button>
+        </div>
+      </form>
+    </Panel>
+  </div>
+{/if}
 
 <div class="mb-4 flex flex-wrap items-center gap-2">
   <label class="input input-sm w-full max-w-xs rounded-field border-base-300 bg-base-100 sm:w-64">

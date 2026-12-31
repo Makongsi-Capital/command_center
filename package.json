@@ -8,13 +8,14 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --filter @cc/admin --filter @cc/api dev",
+    "dev": "bun run --filter @cc/admin --filter @cc/api --filter @cc/worker dev",
     "dev:api": "bun run --filter @cc/api dev",
+    "dev:worker": "bun run --filter @cc/worker dev",
     "build": "bun run --filter @cc/admin build",
     "preview": "bun run --filter @cc/admin preview",
     "check": "bun run --filter @cc/admin check",
-    "typecheck": "bun run --filter @cc/admin check && bun run --filter @cc/api typecheck && bun run --filter @cc/db typecheck && bun run --filter @cc/contracts typecheck",
-    "test": "bun run --filter @cc/api test",
+    "typecheck": "bun run --filter @cc/admin check && bun run --filter @cc/api typecheck && bun run --filter @cc/worker typecheck && bun run --filter @cc/db typecheck && bun run --filter @cc/contracts typecheck",
+    "test": "bun run --filter @cc/api test && bun run --filter @cc/worker test",
     "lint": "eslint .",
     "format": "prettier --write \"apps/**/*.{ts,js,mjs,json,css,svelte}\" \"packages/**/*.{ts,js,json}\" \"*.{js,json}\"",
     "db:generate": "bun run --filter @cc/db db:generate",
