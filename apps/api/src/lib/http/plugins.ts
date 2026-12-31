@@ -23,14 +23,17 @@ export function requestLogger(logger: AppLogger) {
       if (start === undefined) return;
 
       const status = Number(set.status);
+      const statusCode = Number.isFinite(status) ? status : 200;
+      const path = new URL(request.url).pathname;
+      const durationMs = performance.now() - start;
 
       logger.info(
         {
           request_id: getRequestId(request),
           method: request.method,
-          path: new URL(request.url).pathname,
-          status: Number.isFinite(status) ? status : 200,
-          latency_ms: Math.round((performance.now() - start) * 10) / 10,
+          path,
+          status: statusCode,
+          latency_ms: Math.round(durationMs * 10) / 10,
         },
         'request completed',
       );

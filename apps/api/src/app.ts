@@ -6,8 +6,10 @@ import { configureDatabase } from './lib/db';
 import { authGuard } from './lib/auth/guard';
 import { errorHandler, requestIdPlugin, requestLogger } from './lib/http/plugins';
 import { type AppLogger, createLogger } from './lib/logger';
+import { metricsPlugin } from './lib/metrics';
 import { createV1Routes } from './routes';
 import { authRoutes } from './routes/auth';
+import { metricsRoutes } from './routes/metrics';
 
 export interface CreateAppOptions {
   env: Env;
@@ -24,6 +26,8 @@ export function createApp({ env, logger = createLogger(env) }: CreateAppOptions)
   return new Elysia({ name: 'cc-api' })
     .use(requestIdPlugin)
     .use(errorHandler(logger))
+    .use(requestLogger(logger))
+    .use(metricsPlugin())
     .use(
       cors({
         origin: parseCorsOrigins(env.CORS_ORIGINS),
@@ -60,8 +64,8 @@ export function createApp({ env, logger = createLogger(env) }: CreateAppOptions)
         },
       }),
     )
+    .use(metricsRoutes)
     .use(authRoutes(env, logger))
     .use(authGuard(env))
-    .use(createV1Routes(logger))
-    .use(requestLogger(logger));
+    .use(createV1Routes(logger));
 }

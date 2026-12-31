@@ -39,6 +39,7 @@ monorepo, sehingga satu konfigurasi bisa dipakai bersama admin.
 | `GET /v1/kpi-definitions` | Definisi KPI |
 | `GET /v1/kpi-scores` | Skor KPI periode terbaru |
 | `GET /v1/audit` / `GET /v1/notifications` | Audit log dan notifikasi |
+| `GET /metrics` | Metrik Prometheus (HTTP request counter/histogram + metrik proses) |
 | `GET /docs` / `GET /docs/json` | Dokumentasi OpenAPI (Scalar) dan dokumen 3.1 |
 
 Autentikasi SSO (`/api/auth/*`): `GET /sso/login` (mendukung `prompt=none` untuk silent auth),
@@ -104,6 +105,8 @@ apps/api/
 - **Sesi SSO** menyimpan `access_token`/`refresh_token` di `user_sessions` (server-side, tidak
   pernah dikirim ke browser). Access token disegarkan single-flight saat kedaluwarsa; sesi lokal
   yang sudah kedaluwarsa tidak dihidupkan ulang agar logout SSO tetap berlaku.
+- **Observability**: `src/lib/metrics.ts` mengekspor `cc_api_http_requests_total` dan
+  `cc_api_http_request_duration_seconds` di `GET /metrics` (tanpa auth, hanya internal network).
 - **Cache BU** (`cache_*`) bukan sumber kebenaran; semua baris membawa `source_unit`, `source_id`,
   `source_version`, dan `synced_at`.
 
